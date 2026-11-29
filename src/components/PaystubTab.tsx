@@ -43,6 +43,8 @@ interface FixedAssignment {
   included: boolean;
   /** Only fixed_pay_task rows get the include-checkbox / Approve controls. */
   source: "va_task_assignment" | "fixed_pay_task";
+  /** Its latest submission, or the task itself if never submitted. */
+  link?: string | null;
 }
 
 interface PreviewData {
@@ -164,7 +166,20 @@ function OutputTaskRow({
           have no spaces to wrap at, so they stretched this column and pushed
           Status, First Submitted and Amount off the card. */}
       <td className="py-1.5 text-bark/70 wrap-anywhere">
-        {item.task_name}
+        {item.link ? (
+          // New tab, so opening a task doesn't throw away the paystub being built.
+          <a
+            href={item.link}
+            target="_blank"
+            rel="noopener noreferrer"
+            title={item.date ? "Open its submission" : "Not submitted yet — open the task"}
+            className="hover:text-terracotta hover:underline"
+          >
+            {item.task_name}
+          </a>
+        ) : (
+          item.task_name
+        )}
         {item.account && <span className="text-bark/40 ml-1">· {item.account}</span>}
         {item.client_memo && <div className="text-[11px] text-bark/60 whitespace-pre-line">{item.client_memo}</div>}
       </td>

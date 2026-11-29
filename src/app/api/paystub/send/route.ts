@@ -18,7 +18,7 @@ import { isPayrollEligible } from "@/lib/payrollHours";
 import { workDaysFromProfile } from "@/lib/budget";
 import { computeAttendancePay, type AttendancePay, type DayDecision } from "@/lib/salaryProration";
 import { esc } from "@/lib/approvalPages";
-import { fetchUnpaidOutputTasks } from "@/lib/paystub";
+import { fetchOutputTaskLinks, fetchUnpaidOutputTasks } from "@/lib/paystub";
 
 export const dynamic = "force-dynamic";
 
@@ -354,8 +354,11 @@ export async function POST(request: Request) {
   }));
   const paidOutputTotal = paidOutputItems.reduce((sum, t) => sum + t.amount, 0);
 
+  const outputTaskLinks = await fetchOutputTaskLinks(adminClient, unpaidOutputTasks.map((t) => t.id));
   const fixedPayTaskItems = unpaidOutputTasks.map((t) => ({
     id: t.id,
+    // Opens its latest submission, or the task itself if never submitted.
+    link: outputTaskLinks.get(t.id) ?? null,
     task_name: t.task_name ?? "Output Based Task",
     account: t.account ?? "",
     client_memo: (t.task_detail ?? "").trim() || null,

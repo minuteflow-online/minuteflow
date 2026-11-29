@@ -170,6 +170,52 @@ export async function fetchFirstSubmittedDates(
   return firstByTask;
 }
 
+/**
+ * Where an Output Based Task opens in the app, keyed by fixed_pay_tasks id:
+ * its latest submission on the Submissions page, or, never submitted, the
+ * task itself in Assignments. Both pages are keyed by the claimed task's
+ * assigned_tasks mirror, so a task with no mirror gets no link.
+ */
+export async function fetchOutputTaskLinks(
+  admin: AnySupabase,
+  fixedPayTaskIds: number[]
+): Promise<Map<number, string>> {
+  const links = new Map<number, string>();
+  const ids = [...new Set(fixedPayTaskIds)];
+  if (ids.length === 0) return links;
+  const { data: mirrors } = await admin
+    .from("assigned_tasks")
+    .select("id, fixed_pay_task_id")
+    .in("fixed_pay_task_id", ids);
+  const mirrorByTask = new Map<number, number>();
+  for (const m of (mirrors ?? []) as Array<{ id: number; fixed_pay_task_id: number | string }>) {
+    mirrorByTask.set(Number(m.fixed_pay_task_id), Number(m.id));
+  }
+  if (mirrorByTask.size === 0) return links;
+  const { data: subs } = await admin
+    .from("task_submissions")
+    .select("id, assigned_task_id")
+    .in("assigned_task_id", [...mirrorByTask.values()])
+    .eq("message_type", "submission")
+    .is("deleted_at", null)
+    .order("created_at", { ascending: false });
+  const latestByMirror = new Map<number, number>();
+  for (const s of (subs ?? []) as Array<{ id: number; assigned_task_id: number }>) {
+    const mirror = Number(s.assigned_task_id);
+    if (!latestByMirror.has(mirror)) latestByMirror.set(mirror, Number(s.id));
+  }
+  for (const [taskId, mirror] of mirrorByTask) {
+    const sub = latestByMirror.get(mirror);
+    links.set(
+      taskId,
+      sub != null
+        ? `/productivity/submissions?taskId=${mirror}&submission=${sub}`
+        : `/productivity/assignment?task=${mirror}`
+    );
+  }
+  return links;
+}
+
 export interface UnpaidOutputTask {
   id: number;
   task_name: string | null;
