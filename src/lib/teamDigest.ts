@@ -710,11 +710,16 @@ export async function buildMyTasksMessages(
   });
 }
 
-/** One line per task: name, due time (if set), and where it lives. */
+/**
+ * One line per task: name, due time (if set), and where it lives. The name
+ * links straight to the task — two tasks with the same name and project read
+ * identically otherwise, and the VA had no way to tell which one was meant.
+ */
 function myTaskLine(t: MyTaskRow): string {
   const where = [t.account, t.project].filter(Boolean).join(" / ");
   const at = t.due_time ? ` at ${esc(meetingClock(t.due_time))}` : "";
-  return `• ${esc(t.task_name ?? "a task")}${at}${where ? ` — ${esc(where)}` : ""}`;
+  const name = `<a href="https://minuteflow.click/productivity/assignment?task=${t.id}">${esc(t.task_name ?? "a task")}</a>`;
+  return `• ${name}${at}${where ? ` — ${esc(where)}` : ""}`;
 }
 
 function myTasksMessage(
