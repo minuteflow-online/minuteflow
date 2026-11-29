@@ -88,7 +88,7 @@ const CATEGORY_OPTIONS: { label: string; value: Broadcast["category"] }[] = [
   { label: "Memo", value: "memo" },
   { label: "Training", value: "training" },
   { label: "Announcement", value: "announcement" },
-  { label: "Coaching Notes", value: "coaching_notes" },
+  { label: "Communication & Coaching", value: "coaching_notes" },
   { label: "Job Posting", value: "job_posting" },
 ];
 
@@ -212,7 +212,7 @@ function CategoryBadge({ category }: { category: Broadcast["category"] }) {
     memo: "Memo",
     training: "Training",
     announcement: "Announcement",
-    coaching_notes: "Coaching Notes",
+    coaching_notes: "Communication & Coaching",
     job_posting: "Job Posting",
     onboarding: "Onboarding",
   };
@@ -281,6 +281,8 @@ export default function VaBroadcastsAdminTab({ fixedCategory }: VaBroadcastsAdmi
 
   // Recipients
   const [recipientMode, setRecipientMode] = useState<RecipientMode>("all");
+  // Communication & Coaching only ever goes to people picked by name, never a group
+  const effectiveMode: RecipientMode = isPrivateCategory(category) ? "individual" : recipientMode;
   const [selectedEmpTypes, setSelectedEmpTypes] = useState<string[]>([]);
   const [selectedIndividuals, setSelectedIndividuals] = useState<string[]>([]);
 
@@ -426,13 +428,13 @@ export default function VaBroadcastsAdminTab({ fixedCategory }: VaBroadcastsAdmi
   // Build recipients array from current form state
   // Returns null if validation fails (caller should show an error)
   const buildRecipients = (): { type: string; value: string }[] | null => {
-    if (recipientMode === "all") return [{ type: "all", value: "all" }];
-    if (recipientMode === "role_va") return [{ type: "role", value: "va" }];
-    if (recipientMode === "employment_type") {
+    if (effectiveMode === "all") return [{ type: "all", value: "all" }];
+    if (effectiveMode === "role_va") return [{ type: "role", value: "va" }];
+    if (effectiveMode === "employment_type") {
       if (selectedEmpTypes.length === 0) return null; // must pick at least one
       return selectedEmpTypes.map((t) => ({ type: "employment_type", value: t }));
     }
-    if (recipientMode === "individual") {
+    if (effectiveMode === "individual") {
       if (selectedIndividuals.length === 0) return null; // must pick at least one
       return selectedIndividuals.map((id) => ({ type: "individual", value: id }));
     }
@@ -464,7 +466,7 @@ export default function VaBroadcastsAdminTab({ fixedCategory }: VaBroadcastsAdmi
       if (!builtRecipients) {
         setSaveMsg({
           type: "err",
-          text: recipientMode === "individual"
+          text: effectiveMode === "individual"
             ? "Please select at least one individual."
             : "Please select at least one employment type.",
         });
@@ -526,7 +528,7 @@ export default function VaBroadcastsAdminTab({ fixedCategory }: VaBroadcastsAdmi
       }
     },
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [title, body, category, tags, recipientMode, selectedEmpTypes, selectedIndividuals, addMagicWord, magicWord, publishMode, scheduledAt, editing, fetchBroadcasts, link, imageUrl, sortOrder, resendMode, pinned, sharedWith]
+    [title, body, category, tags, recipientMode, effectiveMode, selectedEmpTypes, selectedIndividuals, addMagicWord, magicWord, publishMode, scheduledAt, editing, fetchBroadcasts, link, imageUrl, sortOrder, resendMode, pinned, sharedWith]
   );
 
   const handleDelete = useCallback(
@@ -911,56 +913,65 @@ export default function VaBroadcastsAdminTab({ fixedCategory }: VaBroadcastsAdmi
                 Send To
               </label>
               <div className="space-y-2">
-                {/* Everyone */}
-                <label className="flex items-center gap-2 cursor-pointer">
-                  <input
-                    type="radio"
-                    name="recipientMode"
-                    checked={recipientMode === "all"}
-                    onChange={() => setRecipientMode("all")}
-                    className="accent-terracotta"
-                  />
-                  <span className="text-[13px] text-walnut">Everyone</span>
-                </label>
+                {isPrivateCategory(category) ? (
+                  <p className="text-[11px] text-stone">
+                    Communication &amp; Coaching only goes to the people you pick below — never to a group.
+                  </p>
+                ) : (
+                  <>
+                  {/* Everyone */}
+                  <label className="flex items-center gap-2 cursor-pointer">
+                    <input
+                      type="radio"
+                      name="recipientMode"
+                      checked={effectiveMode === "all"}
+                      onChange={() => setRecipientMode("all")}
+                      className="accent-terracotta"
+                    />
+                    <span className="text-[13px] text-walnut">Everyone</span>
+                  </label>
 
-                {/* All VAs */}
-                <label className="flex items-center gap-2 cursor-pointer">
-                  <input
-                    type="radio"
-                    name="recipientMode"
-                    checked={recipientMode === "role_va"}
-                    onChange={() => setRecipientMode("role_va")}
-                    className="accent-terracotta"
-                  />
-                  <span className="text-[13px] text-walnut">All VAs</span>
-                </label>
+                  {/* All VAs */}
+                  <label className="flex items-center gap-2 cursor-pointer">
+                    <input
+                      type="radio"
+                      name="recipientMode"
+                      checked={effectiveMode === "role_va"}
+                      onChange={() => setRecipientMode("role_va")}
+                      className="accent-terracotta"
+                    />
+                    <span className="text-[13px] text-walnut">All VAs</span>
+                  </label>
 
-                {/* By Employment Type */}
-                <label className="flex items-center gap-2 cursor-pointer">
-                  <input
-                    type="radio"
-                    name="recipientMode"
-                    checked={recipientMode === "employment_type"}
-                    onChange={() => setRecipientMode("employment_type")}
-                    className="accent-terracotta"
-                  />
-                  <span className="text-[13px] text-walnut">By Employment Type</span>
-                </label>
+                  {/* By Employment Type */}
+                  <label className="flex items-center gap-2 cursor-pointer">
+                    <input
+                      type="radio"
+                      name="recipientMode"
+                      checked={effectiveMode === "employment_type"}
+                      onChange={() => setRecipientMode("employment_type")}
+                      className="accent-terracotta"
+                    />
+                    <span className="text-[13px] text-walnut">By Employment Type</span>
+                  </label>
 
-                {recipientMode === "employment_type" && (
-                  <div className="ml-6 flex flex-wrap gap-3 pt-1">
-                    {EMPLOYMENT_TYPE_OPTIONS.map((opt) => (
-                      <label key={opt.value} className="flex items-center gap-1.5 cursor-pointer">
-                        <input
-                          type="checkbox"
-                          checked={selectedEmpTypes.includes(opt.value)}
-                          onChange={() => toggleEmpType(opt.value)}
-                          className="accent-terracotta"
-                        />
-                        <span className="text-[13px] text-walnut">{opt.label}</span>
-                      </label>
-                    ))}
-                  </div>
+                  {effectiveMode === "employment_type" && (
+                    <div className="ml-6 flex flex-wrap gap-3 pt-1">
+                      {EMPLOYMENT_TYPE_OPTIONS.map((opt) => (
+                        <label key={opt.value} className="flex items-center gap-1.5 cursor-pointer">
+                          <input
+                            type="checkbox"
+                            checked={selectedEmpTypes.includes(opt.value)}
+                            onChange={() => toggleEmpType(opt.value)}
+                            className="accent-terracotta"
+                          />
+                          <span className="text-[13px] text-walnut">{opt.label}</span>
+                        </label>
+                      ))}
+                    </div>
+                  )}
+
+                  </>
                 )}
 
                 {/* Specific Individuals */}
@@ -968,14 +979,14 @@ export default function VaBroadcastsAdminTab({ fixedCategory }: VaBroadcastsAdmi
                   <input
                     type="radio"
                     name="recipientMode"
-                    checked={recipientMode === "individual"}
+                    checked={effectiveMode === "individual"}
                     onChange={() => setRecipientMode("individual")}
                     className="accent-terracotta"
                   />
                   <span className="text-[13px] text-walnut">Specific Individuals</span>
                 </label>
 
-                {recipientMode === "individual" && (
+                {effectiveMode === "individual" && (
                   <div className="ml-6 space-y-1.5 pt-1">
                     {pickableMembers.length === 0 ? (
                       <p className="text-[12px] text-stone">Loading team members...</p>
@@ -1213,7 +1224,7 @@ export default function VaBroadcastsAdminTab({ fixedCategory }: VaBroadcastsAdmi
                   Share With
                 </label>
                 <p className="mb-2 text-[11px] text-stone">
-                  Coaching notes are private. In admin, only you and the people you add here can see this note.
+                  Communication & Coaching notes are private. In admin, only you and the people you add here can see this note.
                   The person it&apos;s for still sees it in their portal.
                 </p>
                 {sharedWith.length > 0 && (
@@ -1361,8 +1372,8 @@ export default function VaBroadcastsAdminTab({ fixedCategory }: VaBroadcastsAdmi
                 saving ||
                 !title.trim() ||
                 isRichEmpty(body) ||
-                (recipientMode === "individual" && selectedIndividuals.length === 0) ||
-                (recipientMode === "employment_type" && selectedEmpTypes.length === 0)
+                (effectiveMode === "individual" && selectedIndividuals.length === 0) ||
+                (effectiveMode === "employment_type" && selectedEmpTypes.length === 0)
               }
               className="rounded-lg bg-terracotta px-5 py-2.5 text-[13px] font-semibold text-white cursor-pointer transition-all hover:bg-[#a85840] disabled:opacity-50 disabled:cursor-not-allowed"
             >

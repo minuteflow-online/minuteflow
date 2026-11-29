@@ -1,5 +1,5 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { isAudience, broadcastPortalPath, RECIPIENT_PROFILE_COLUMNS } from "@/lib/broadcasts";
+import { audienceRows, isAudience, broadcastPortalPath, RECIPIENT_PROFILE_COLUMNS } from "@/lib/broadcasts";
 import { notifyOne } from "@/lib/notifyOne";
 import { esc } from "@/lib/telegram";
 import { sendResendEmail } from "@/lib/sendEmail";
@@ -53,7 +53,10 @@ export async function remindPendingBroadcast(
     admin.from("profiles").select(RECIPIENT_PROFILE_COLUMNS).eq("is_active", true),
   ]);
 
-  const rows = (recipientRows || []).map((r) => ({ type: r.recipient_type, value: r.recipient_value }));
+  const rows = audienceRows(
+    broadcast.category,
+    (recipientRows || []).map((r) => ({ type: r.recipient_type, value: r.recipient_value }))
+  );
   const done = new Set((reads || []).map((r) => r.user_id));
   const pending = (members || []).filter((m) => isAudience(rows, m, broadcast.created_by) && !done.has(m.id));
 

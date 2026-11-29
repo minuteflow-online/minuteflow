@@ -77,7 +77,7 @@ const CATEGORY_STYLES: Record<
   memo:            { bg: "bg-sage-soft",        text: "text-sage",       label: "Memo"          },
   training:        { bg: "bg-slate-blue-soft",  text: "text-slate-blue", label: "Training"      },
   announcement:    { bg: "bg-terracotta-soft",  text: "text-terracotta", label: "Announcement"  },
-  coaching_notes:  { bg: "bg-amber-100",        text: "text-amber-700",  label: "Coaching Notes"},
+  coaching_notes:  { bg: "bg-amber-100",        text: "text-amber-700",  label: "Communication & Coaching"},
   job_posting:     { bg: "bg-terracotta-soft",  text: "text-terracotta", label: "Job Posting"   },
   onboarding:      { bg: "bg-sage-soft",        text: "text-sage",       label: "Onboarding"    },
 };
