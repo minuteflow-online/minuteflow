@@ -1,6 +1,7 @@
 import { createClient as createServiceClient } from "@supabase/supabase-js";
 import { NextRequest } from "next/server";
 import { remindPendingBroadcast, reminderDue } from "@/lib/broadcastReminders";
+import { logBroadcastEvent } from "@/lib/broadcastAudit";
 
 export const dynamic = "force-dynamic";
 
@@ -43,6 +44,8 @@ export async function GET(request: NextRequest) {
     const hours = (now - publishedAt) / 3_600_000;
     if (!reminderDue(hours)) continue;
     const reminded = await remindPendingBroadcast(admin, b, b.created_by);
+    // No user: the automatic reminder sent this
+    if (reminded > 0) await logBroadcastEvent(admin, { broadcast: b, userId: null, action: "reminded", details: { reminded } });
     results.push({ id: b.id, reminded });
   }
 

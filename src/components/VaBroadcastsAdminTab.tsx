@@ -5,6 +5,7 @@ import RichTextEditor from "@/components/RichTextEditor";
 import BroadcastCopyLinkButton from "@/components/BroadcastCopyLinkButton";
 import { broadcastDisplayHtml, handleDetailsButtonClick } from "@/lib/broadcastDisplay";
 import { compareBroadcastOrder, isPrivateCategory } from "@/lib/broadcasts";
+import BroadcastHistory from "@/components/BroadcastHistory";
 import BroadcastComments, { fetchBroadcastComments, type BroadcastComment } from "@/components/BroadcastComments";
 import { hasBroadAdminAccess } from "@/lib/financialAccess";
 import BroadcastFilters, {
@@ -1581,6 +1582,9 @@ export default function VaBroadcastsAdminTab({ fixedCategory }: VaBroadcastsAdmi
                   </a>
                 </div>
               )}
+
+              {/* Who changed it, when, and what (incl. who it was sent to) */}
+              <BroadcastHistory broadcastId={b.id} />
 
               {/* ── Follow-ups ── */}
               {(followUpsByParent.get(b.id) ?? []).length > 0 && (
