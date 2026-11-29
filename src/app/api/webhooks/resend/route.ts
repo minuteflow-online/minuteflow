@@ -3,6 +3,7 @@ import { after } from "next/server";
 import { sendResendEmail } from "@/lib/sendEmail";
 import { esc } from "@/lib/approvalPages";
 import { checkResendWebhook } from "@/lib/resendWebhook";
+import { BROADCAST_EMAIL_TAG, tagValue } from "@/lib/emailTags";
 
 export const dynamic = "force-dynamic";
 
@@ -80,6 +81,13 @@ export async function POST(request: Request) {
   } else if (broadcastResult.data) {
     emailType = "broadcast";
     referenceId = broadcastResult.data.id as string;
+  } else {
+    // Broadcast emails go out one per person; each is tagged with its broadcast
+    const taggedBroadcast = tagValue(data.tags, BROADCAST_EMAIL_TAG);
+    if (taggedBroadcast) {
+      emailType = "broadcast";
+      referenceId = taggedBroadcast;
+    }
   }
 
   // Insert event record

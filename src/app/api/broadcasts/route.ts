@@ -18,6 +18,7 @@ import {
 } from "@/lib/broadcasts";
 import { notifyVaPrivately } from "@/lib/vaNotify";
 import { esc } from "@/lib/telegram";
+import { BROADCAST_EMAIL_TAG } from "@/lib/emailTags";
 
 export const dynamic = "force-dynamic";
 
@@ -229,32 +230,39 @@ async function sendBroadcastEmail(
   const subject = `${label}: ${broadcast.title}`;
   const htmlBody = buildEmailHtml(broadcast);
 
-  const res = await sendResendEmail({
-    method: "POST",
-    headers: {
-      Authorization: `Bearer ${RESEND_API_KEY}`,
-      "Content-Type": "application/json",
-    },
-    body: JSON.stringify({
-      from: "Toni Colina <noreply@minuteflow.click>",
-      to: emails,
-      subject,
-      html: htmlBody,
-      open_tracking: true,
-      click_tracking: true,
-    }),
-  });
-
-  // Store resend message ID on the broadcast for tracking
-  if (res.ok) {
+  // One email per person, so nobody sees who else it went to. Each carries the
+  // broadcast's id as a tag, which is how the Resend webhook ties an open or
+  // click back to this broadcast.
+  let firstId: string | null = null;
+  for (const to of emails) {
     try {
-      const data = await res.json() as { id?: string };
-      if (data.id) {
-        await adminClient
-          .from("broadcasts")
-          .update({ resend_message_id: data.id })
-          .eq("id", broadcast.id);
+      const res = await sendResendEmail({
+        method: "POST",
+        headers: {
+          Authorization: `Bearer ${RESEND_API_KEY}`,
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({
+          from: "Toni Colina <noreply@minuteflow.click>",
+          to: [to],
+          subject,
+          html: htmlBody,
+          open_tracking: true,
+          click_tracking: true,
+          tags: [{ name: BROADCAST_EMAIL_TAG, value: broadcast.id }],
+        }),
+      });
+      if (res.ok && !firstId) {
+        const data = (await res.json().catch(() => ({}))) as { id?: string };
+        firstId = data.id ?? null;
       }
+    } catch { /* one failed email must not stop the rest */ }
+  }
+
+  // The broadcast keeps one message id, as before (Email Status lists it by that)
+  if (firstId) {
+    try {
+      await adminClient.from("broadcasts").update({ resend_message_id: firstId }).eq("id", broadcast.id);
     } catch { /* non-fatal */ }
   }
 }
