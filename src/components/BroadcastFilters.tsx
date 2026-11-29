@@ -22,7 +22,7 @@ const TYPE_LABELS: Record<string, string> = {
   memo: "Memo",
   announcement: "Announcement",
   training: "Training",
-  coaching_notes: "Coaching Notes",
+  coaching_notes: "Communication & Coaching",
   job_posting: "Job Posting",
   onboarding: "Onboarding",
 };

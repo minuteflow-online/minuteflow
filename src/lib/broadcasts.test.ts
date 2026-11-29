@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { canReadBroadcast, isAudience, isRecipient, memberEmploymentTypes } from "./broadcasts";
+import { audienceRows, canReadBroadcast, isAudience, isRecipient, memberEmploymentTypes, onlyIndividuals } from "./broadcasts";
 
 const member = (over: Partial<Parameters<typeof isRecipient>[1]> = {}) => ({
   id: "u1",
@@ -87,5 +87,25 @@ describe("canReadBroadcast", () => {
     expect(canReadBroadcast(note, toVa, admin, true, now)).toBe(true);
     expect(canReadBroadcast(note, toVa, { ...admin, id: "toni" }, true, now)).toBe(true);
     expect(canReadBroadcast(note, toVa, va, false, now)).toBe(true);
+  });
+});
+
+describe("private notes only reach people named one by one", () => {
+  const everyone = [{ type: "all", value: "all" }];
+  const toMark = [{ type: "individual", value: "mark" }];
+  const va = { id: "va", role: "va", employment_type: null, is_active: true };
+
+  it("ignores an Everyone row on a Communication & Coaching note", () => {
+    expect(audienceRows("coaching_notes", [...everyone, ...toMark])).toEqual(toMark);
+    expect(audienceRows("memo", everyone)).toEqual(everyone);
+    const note = { status: "published", category: "coaching_notes", created_by: "toni" };
+    expect(canReadBroadcast(note, everyone, va, false)).toBe(false);
+    expect(canReadBroadcast(note, toMark, { ...va, id: "mark" }, false)).toBe(true);
+  });
+
+  it("only accepts individual recipients for one", () => {
+    expect(onlyIndividuals(toMark)).toBe(true);
+    expect(onlyIndividuals([...toMark, ...everyone])).toBe(false);
+    expect(onlyIndividuals([])).toBe(false);
   });
 });

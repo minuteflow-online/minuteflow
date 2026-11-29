@@ -10,6 +10,8 @@ import {
   isAudience,
   isPrivateCategory,
   isRecipient,
+  onlyIndividuals,
+  audienceRows,
   broadcastPortalPath,
   followUpTitle,
   type RecipientRow,
@@ -18,6 +20,8 @@ import { notifyVaPrivately } from "@/lib/vaNotify";
 import { esc } from "@/lib/telegram";
 
 export const dynamic = "force-dynamic";
+
+const PRIVATE_RECIPIENTS_ERROR = "Communication & Coaching can only be sent to specific people, not a group.";
 
 const SUPABASE_URL = process.env.NEXT_PUBLIC_SUPABASE_URL!;
 const SUPABASE_SERVICE_ROLE_KEY = process.env.SUPABASE_SERVICE_ROLE_KEY!;
@@ -96,7 +100,7 @@ function normalizeTags(value: unknown): string[] {
 function categoryLabel(category: string): string {
   if (category === "memo") return "Memo";
   if (category === "training") return "Training";
-  if (category === "coaching_notes") return "Coaching Notes";
+  if (category === "coaching_notes") return "Communication & Coaching";
   return category.charAt(0).toUpperCase() + category.slice(1);
 }
 
@@ -481,7 +485,10 @@ export async function GET(request: Request) {
   };
   const visibleBroadcasts = allPublished.filter((b) =>
     isRecipient(
-      (recipientsByBroadcast[b.id] || []).map((r) => ({ type: r.recipient_type, value: r.recipient_value })),
+      audienceRows(
+        b.category,
+        (recipientsByBroadcast[b.id] || []).map((r) => ({ type: r.recipient_type, value: r.recipient_value }))
+      ),
       me
     )
   );
@@ -639,6 +646,9 @@ export async function POST(request: Request) {
   if (!Array.isArray(recipients) || recipients.length === 0) {
     return Response.json({ error: "recipients is required and must be a non-empty array" }, { status: 400 });
   }
+  if (isPrivateCategory(category) && !onlyIndividuals(recipients)) {
+    return Response.json({ error: PRIVATE_RECIPIENTS_ERROR }, { status: 400 });
+  }
 
   // pinned and shared_with are written only when they say something; otherwise the
   // column defaults (false / empty) apply. A plain broadcast never names them.
@@ -740,6 +750,17 @@ export async function PATCH(request: Request) {
   if (body.pinned !== undefined && (body.pinned === true) !== !!current.pinned) fields.pinned = body.pinned === true;
   const currentShared: string[] = current.shared_with ?? [];
   const nextCategory = body.category !== undefined ? body.category : current.category;
+  if (isPrivateCategory(nextCategory)) {
+    // A private note never reaches a group: check what it will be sent to after this edit
+    const nextRows: { type: string; value: string }[] =
+      Array.isArray(body.recipients) && body.recipients.length > 0
+        ? body.recipients
+        : (
+            (await supabase.from("broadcast_recipients").select("recipient_type, recipient_value").eq("broadcast_id", id))
+              .data ?? []
+          ).map((r) => ({ type: r.recipient_type, value: r.recipient_value }));
+    if (!onlyIndividuals(nextRows)) return Response.json({ error: PRIVATE_RECIPIENTS_ERROR }, { status: 400 });
+  }
   if (!isPrivateCategory(nextCategory)) {
     if (currentShared.length) fields.shared_with = [];
   } else if (body.shared_with !== undefined) {

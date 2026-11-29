@@ -142,5 +142,19 @@ export function canReadBroadcast(
   now: Date = new Date()
 ): boolean {
   if (isAdmin && adminCanSee(b, member.id)) return true;
-  return isBroadcastLive(b, now) && isRecipient(rows, member);
+  return isBroadcastLive(b, now) && isRecipient(audienceRows(b.category, rows), member);
+}
+
+/** True when every recipient row names one person — the only way a private note may be addressed. */
+export function onlyIndividuals(rows: { type: string; value?: string }[]): boolean {
+  return rows.length > 0 && rows.every((r) => r.type === "individual" && !!r.value);
+}
+
+/**
+ * The recipient rows that actually count. A private note only ever reaches people
+ * named one by one, so any group row on one ("Everyone", a role, an employment
+ * type) is ignored — it can't be read, reminded or notified through.
+ */
+export function audienceRows<T extends { type: string }>(category: string | null | undefined, rows: T[]): T[] {
+  return isPrivateCategory(category) ? rows.filter((r) => r.type === "individual") : rows;
 }
