@@ -931,17 +931,22 @@ export default function VaBroadcastsAdminTab({ fixedCategory }: VaBroadcastsAdmi
                     <span className="text-[13px] text-walnut">Everyone</span>
                   </label>
 
-                  {/* All VAs */}
-                  <label className="flex items-center gap-2 cursor-pointer">
-                    <input
-                      type="radio"
-                      name="recipientMode"
-                      checked={effectiveMode === "role_va"}
-                      onChange={() => setRecipientMode("role_va")}
-                      className="accent-terracotta"
-                    />
-                    <span className="text-[13px] text-walnut">All VAs</span>
-                  </label>
+                  {/* All VAs — no longer offered (Toni's call, 2026-11-29); shown only so an
+                      older broadcast that already uses it can still be edited */}
+                  {effectiveMode === "role_va" && (
+                    <>
+                    <label className="flex items-center gap-2 cursor-pointer">
+                      <input
+                        type="radio"
+                        name="recipientMode"
+                        checked={effectiveMode === "role_va"}
+                        onChange={() => setRecipientMode("role_va")}
+                        className="accent-terracotta"
+                      />
+                      <span className="text-[13px] text-walnut">All VAs</span>
+                    </label>
+                    </>
+                  )}
 
                   {/* By Employment Type */}
                   <label className="flex items-center gap-2 cursor-pointer">
