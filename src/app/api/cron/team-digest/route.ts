@@ -68,7 +68,11 @@ export async function GET(request: NextRequest) {
     const { data: team } = await admin
       .from("profiles")
       .select("full_name, username, telegram_chat_id")
-      .eq("is_active", true);
+      .eq("is_active", true)
+      // The team meeting is for agency staff. Client accounts (and their
+      // co-admins) are active profiles too, and were being DMed it.
+      .neq("role", "client")
+      .is("organization_id", null);
 
     let dmSent = 0;
     const unlinked: string[] = [];

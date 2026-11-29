@@ -397,9 +397,13 @@ export async function buildMeetingReminder(
 
   const { data } = await supabase
     .from("assigned_tasks")
-    .select("task_name, due_time, status, updated_at")
+    .select("task_name, due_time, status, updated_at, assigned_task_assignees(status)")
     .eq("due_date", date)
     .ilike("task_name", "%meeting%")
+    // Agency tasks only. A client org's own "Team meeting" is theirs — staff
+    // task lists never show it, so announcing it to our team sent a reminder
+    // for a meeting nobody here could find.
+    .is("organization_id", null)
     .is("deleted_at", null)
     .is("archived_at", null);
 
@@ -409,8 +413,19 @@ export async function buildMeetingReminder(
   // no error anywhere. A completion recorded more than a day before the
   // meeting is even due reads as that mistake, not an early wrap-up, so it
   // still counts as live rather than silently dropping the reminder.
+  // That guard is for completions only. A cancellation is the one way to say
+  // "no meeting this week", and it is naturally made days ahead — treating it
+  // as a misclick sent a "Team meeting tomorrow" for a cancelled meeting.
+  // A status change can land on the assignee rows only, leaving the task row
+  // behind, so a meeting every assignee has cancelled is cancelled too.
   const live = (data ?? []).filter((t) => {
-    if (!["approved", "completed", "cancelled"].includes(String(t.status ?? ""))) return true;
+    const status = String(t.status ?? "");
+    if (status === "cancelled") return false;
+    const assigneeStatuses = ((t.assigned_task_assignees ?? []) as { status: string | null }[]).map(
+      (a) => a.status
+    );
+    if (assigneeStatuses.length > 0 && assigneeStatuses.every((s) => s === "cancelled")) return false;
+    if (!["approved", "completed"].includes(status)) return true;
     const completedDate = t.updated_at ? String(t.updated_at).slice(0, 10) : null;
     if (!completedDate) return false;
     return daysBetweenDates(completedDate, date) > 1;
