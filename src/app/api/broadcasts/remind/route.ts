@@ -2,6 +2,7 @@ import { createClient } from "@/lib/supabase/server";
 import { createClient as createAdminClient } from "@supabase/supabase-js";
 import { hasBroadAdminAccess } from "@/lib/financialAccess";
 import { remindPendingBroadcast } from "@/lib/broadcastReminders";
+import { logBroadcastEvent } from "@/lib/broadcastAudit";
 
 export const dynamic = "force-dynamic";
 
@@ -34,7 +35,7 @@ export async function POST(request: Request) {
 
   const { data: broadcast } = await admin
     .from("broadcasts")
-    .select("id, title, category, status, require_word, created_by")
+    .select("id, title, category, status, require_word, created_by, shared_with")
     .eq("id", broadcast_id)
     .single();
   if (!broadcast) return Response.json({ error: "Broadcast not found" }, { status: 404 });
@@ -43,5 +44,6 @@ export async function POST(request: Request) {
   }
 
   const reminded = await remindPendingBroadcast(admin, broadcast, user.id);
+  await logBroadcastEvent(admin, { broadcast, userId: user.id, action: "reminded", details: { reminded } });
   return Response.json({ reminded });
 }

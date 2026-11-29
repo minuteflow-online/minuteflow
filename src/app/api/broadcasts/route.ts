@@ -17,6 +17,7 @@ import {
   type RecipientRow,
 } from "@/lib/broadcasts";
 import { notifyVaPrivately } from "@/lib/vaNotify";
+import { describeEdit, logBroadcastEvent } from "@/lib/broadcastAudit";
 import { esc } from "@/lib/telegram";
 
 export const dynamic = "force-dynamic";
@@ -26,6 +27,13 @@ const PRIVATE_RECIPIENTS_ERROR = "Communication & Coaching can only be sent to s
 const SUPABASE_URL = process.env.NEXT_PUBLIC_SUPABASE_URL!;
 const SUPABASE_SERVICE_ROLE_KEY = process.env.SUPABASE_SERVICE_ROLE_KEY!;
 const RESEND_API_KEY = process.env.RESEND_API_KEY!;
+
+/** Service-role client for the broadcast history, which only the server writes. */
+function auditClient() {
+  return createAdminClient(SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY, {
+    auth: { autoRefreshToken: false, persistSession: false },
+  });
+}
 
 type Profile = {
   id: string;
@@ -622,6 +630,14 @@ export async function POST(request: Request) {
     }
 
     after(() => sendBroadcastNotices(followUp, rows));
+    after(() =>
+      logBroadcastEvent(auditClient(), {
+        broadcast: parent,
+        userId: user.id,
+        action: "follow_up",
+        details: { body_changed: true, sent: "all" },
+      })
+    );
     return Response.json({ broadcast: followUp }, { status: 201 });
   }
 
@@ -706,6 +722,22 @@ export async function POST(request: Request) {
     after(() => sendBroadcastNotices(broadcast, recipientRows));
   }
 
+  after(() =>
+    logBroadcastEvent(auditClient(), {
+      broadcast,
+      userId: user.id,
+      action: "created",
+      details: {
+        changed: { status: { from: null, to: broadcast.status } },
+        recipients: {
+          from: [],
+          to: recipients.map((r: { type: string; value: string }) => ({ type: r.type, value: r.value })),
+        },
+        sent: broadcast.status === "published" ? "all" : "none",
+      },
+    })
+  );
+
   return Response.json({ broadcast }, { status: 201 });
 }
 
@@ -783,9 +815,11 @@ export async function PATCH(request: Request) {
 
   // Who it went to before this edit, so "send only to people just added" can leave them out
   const wasPublished = current.status === "published";
-  const { data: previousRows } = wasPublished
-    ? await supabase.from("broadcast_recipients").select("recipient_type, recipient_value").eq("broadcast_id", id)
-    : { data: null };
+  // (fetched every time: the history records who it was addressed to before the edit)
+  const { data: previousRows } = await supabase
+    .from("broadcast_recipients")
+    .select("recipient_type, recipient_value")
+    .eq("broadcast_id", id);
   const previousRecipients: RecipientRow[] = (previousRows || []).map((r) => ({
     type: r.recipient_type,
     value: r.recipient_value,
@@ -828,9 +862,17 @@ export async function PATCH(request: Request) {
       value: r.recipient_value,
     }));
 
-    const skip = resend === "new" ? previousRecipients : undefined;
+    const skip = resend === "new" && wasPublished ? previousRecipients : undefined;
     after(() => sendBroadcastNotices(broadcast, recipients, skip));
   }
+
+  const newRecipients: RecipientRow[] | null =
+    Array.isArray(body.recipients) && body.recipients.length > 0
+      ? body.recipients.map((r: { type: string; value: string }) => ({ type: r.type, value: r.value }))
+      : null;
+  const details = describeEdit(current, fields, previousRecipients, newRecipients ?? previousRecipients);
+  details.sent = broadcast.status === "published" ? resend : "none";
+  after(() => logBroadcastEvent(auditClient(), { broadcast, userId: user.id, action: "edited", details }));
 
   return Response.json({ broadcast });
 }
@@ -855,7 +897,11 @@ export async function DELETE(request: Request) {
   if (!id) return Response.json({ error: "id required" }, { status: 400 });
 
   // A private note (coaching note) is deleted only by the admin who wrote it.
-  const { data: target } = await supabase.from("broadcasts").select("category, created_by").eq("id", id).single();
+  const { data: target } = await supabase
+    .from("broadcasts")
+    .select("id, title, category, created_by, shared_with")
+    .eq("id", id)
+    .single();
   if (target && isPrivateCategory(target.category) && target.created_by !== user.id) {
     return Response.json({ error: "Only the person who wrote this note can delete it" }, { status: 403 });
   }
@@ -869,6 +915,8 @@ export async function DELETE(request: Request) {
   if (ids.length > 1) await supabase.from("broadcasts").delete().in("id", ids.slice(1));
   const { error } = await supabase.from("broadcasts").delete().eq("id", id);
   if (error) return Response.json({ error: error.message }, { status: 500 });
+
+  if (target) after(() => logBroadcastEvent(auditClient(), { broadcast: target, userId: user.id, action: "deleted" }));
 
   return Response.json({ success: true });
 }
