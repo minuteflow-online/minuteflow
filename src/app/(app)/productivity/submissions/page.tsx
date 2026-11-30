@@ -2501,8 +2501,8 @@ function SubmissionEntry({
           >
             {SUBMISSION_TYPE_LABELS[type] ?? "Note"}
           </span>
-          <span className="min-w-0 text-[11px] leading-snug text-espresso">
-            {item.submission_comment?.trim() || item.content}
+          <span className="min-w-0 whitespace-pre-wrap text-[11px] leading-snug text-espresso">
+            {linkifyText(item.submission_comment?.trim() || item.content)}
             <span className="ml-1 text-[10px] text-stone/80">
               — {who} · {time}
             </span>
