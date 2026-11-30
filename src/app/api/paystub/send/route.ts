@@ -126,13 +126,20 @@ export async function POST(request: Request) {
   // Fetch VA profile (include payment_accounts for display on paystub)
   const { data: vaProfile, error: profileError } = await adminClient
     .from("profiles")
-    .select("full_name, pay_rate, pay_rate_type, pay_currency, payment_accounts, position, work_days")
+    .select("full_name, pay_rate, pay_rate_type, pay_currency, position, work_days")
     .eq("id", user_id)
     .single();
 
   if (profileError || !vaProfile) {
     return Response.json({ error: "VA not found" }, { status: 404 });
   }
+  // Payment details live in the private profile_payment_accounts table.
+  const { data: vaPaymentRow } = await adminClient
+    .from("profile_payment_accounts")
+    .select("payment_accounts")
+    .eq("profile_id", user_id)
+    .maybeSingle();
+  const vaPaymentAccounts = ((vaPaymentRow as { payment_accounts?: unknown } | null)?.payment_accounts ?? {}) as Record<string, Record<string, string>>;
 
   // Fetch VA email from auth
   const { data: authData } = await adminClient.auth.admin.getUserById(user_id);
@@ -416,7 +423,7 @@ export async function POST(request: Request) {
       fixedAssignments: allFixedItems,
       fixedTotal,
       totalGrossPay,
-      paymentAccounts: (vaProfile.payment_accounts ?? {}) as Record<string, Record<string, string>>,
+      paymentAccounts: vaPaymentAccounts,
       previousPayments,
       previousTotal,
       carryoverCredit,
@@ -512,7 +519,7 @@ export async function POST(request: Request) {
     emailError = "Resend API key not configured";
   } else {
     // Extract payment account details for the selected method
-    const paymentAccounts = (vaProfile.payment_accounts ?? {}) as Record<string, Record<string, string>>;
+    const paymentAccounts = vaPaymentAccounts;
     const accountDetails = payment_method ? (paymentAccounts[payment_method] ?? null) : null;
 
     // Remaining accounts for BOTH this payment and anything already sent this
