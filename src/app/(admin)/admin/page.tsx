@@ -4150,7 +4150,7 @@ They will not be able to clock in or start a timer. They can still sign in, work
                               <span>
                                 Hide from filter lists
                                 <span className="block text-[11px] text-bark">
-                                  For test accounts. Left out of the &ldquo;All VAs&rdquo; style filter dropdowns; the account itself keeps working.
+                                  For test accounts. Left out of the &ldquo;All VAs&rdquo; style filter dropdowns and never sent broadcast reminders; the account itself keeps working.
                                 </span>
                               </span>
                             </label>
