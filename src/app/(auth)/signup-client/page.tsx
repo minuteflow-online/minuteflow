@@ -17,7 +17,11 @@ function SignUpClientForm() {
   const [state, formAction, pending] = useActionState(signUpClient, null);
   // A co-admin invite link (?code=…) joins an existing team instead of
   // creating a new organization.
-  const code = useSearchParams().get("code");
+  const searchParams = useSearchParams();
+  const code = searchParams.get("code");
+  // The AAO signup link (?from=aao) — the client still creates their own
+  // organization; it's just recorded as an AAO client (no payroll access).
+  const fromAao = !code && searchParams.get("from") === "aao";
 
   return (
     <>
@@ -40,6 +44,15 @@ function SignUpClientForm() {
             </p>
           </>
         ) : (
+        <>
+        {fromAao && (
+          <>
+            <input type="hidden" name="from" value="aao" />
+            <p className="rounded-md bg-parchment px-3 py-2 text-sm text-bark">
+              You&apos;re signing up as an AAO client. Your VAs&apos; pay is handled by AAO.
+            </p>
+          </>
+        )}
         <div>
           <label
             htmlFor="org_name"
@@ -56,6 +69,7 @@ function SignUpClientForm() {
             className="w-full rounded-md border border-sand bg-cream/50 px-3 py-2 text-sm text-ink placeholder:text-stone focus:border-terracotta focus:outline-none focus:ring-1 focus:ring-terracotta"
           />
         </div>
+        </>
         )}
 
         <div>
