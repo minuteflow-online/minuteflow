@@ -29,3 +29,19 @@ export function answeredSubmission<T extends ThreadEntry>(items: T[], item: T): 
   }
   return answered ?? submissions[0];
 }
+
+/**
+ * The "Revision request reversed" entry that undid this revision: the first
+ * reversal after it, as long as no newer revision request came in between (a
+ * reversal always undoes the latest one). Null when it was never reversed.
+ */
+export function reversalOf<T extends ThreadEntry>(items: T[], revision: T): T | null {
+  const later = items
+    .filter((i) => i.created_at > revision.created_at || (i.created_at === revision.created_at && i.id > revision.id))
+    .sort((a, b) => a.created_at.localeCompare(b.created_at) || a.id - b.id);
+  for (const entry of later) {
+    if (entry.message_type === "revision") return null;
+    if (entry.message_type === "revision_reversed") return entry;
+  }
+  return null;
+}
