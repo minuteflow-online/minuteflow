@@ -2174,13 +2174,13 @@ export default function VaPortalPage() {
                 <button
                   key={tab.id}
                   onClick={() => setActiveTab(tab.id)}
-                  className={`w-full flex items-center gap-2.5 px-3 py-2 rounded-lg text-[13px] font-medium transition-colors cursor-pointer ${
+                  className={`w-full flex items-center gap-2.5 px-3 py-2 rounded-lg text-left text-[13px] font-medium transition-colors cursor-pointer ${
                     isActive
                       ? "bg-terracotta text-white"
                       : "text-walnut hover:bg-sand hover:text-espresso"
                   }`}
                 >
-                  {tab.icon}
+                  <span className="shrink-0">{tab.icon}</span>
                   {tab.label}
                 </button>
               );
