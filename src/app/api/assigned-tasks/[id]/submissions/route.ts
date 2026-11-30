@@ -15,6 +15,7 @@ import { notifyRecipients } from "@/lib/notifyRecipients";
 import { notifyOne } from "@/lib/notifyOne";
 import { notifyAssigneesOfApproval } from "@/lib/notifyApproval";
 import { syncFixedPayTaskStatus } from "@/lib/fixedPayTaskSync";
+import { reversalOf } from "@/lib/submissionThread";
 
 const SUPABASE_URL = process.env.NEXT_PUBLIC_SUPABASE_URL!;
 const SUPABASE_SERVICE_ROLE_KEY = process.env.SUPABASE_SERVICE_ROLE_KEY!;
@@ -1104,6 +1105,59 @@ export async function DELETE(request: Request, { params }: RouteContext) {
   }
 
   const admin = adminClient();
+
+  // "Delete" on a revision request sent by mistake (Toni's call, 2026-11-29):
+  // trash it and the reversal that undid it, and give back what it cost the
+  // VA. The task's status is left alone — whatever happened after stands.
+  if (searchParams.get("retract") === "1") {
+    const { data: thread, error: threadError } = await admin
+      .from("task_submissions")
+      .select("id, message_type, created_at, no_fault, deleted_at")
+      .eq("assigned_task_id", id)
+      .is("deleted_at", null);
+    if (threadError) return Response.json({ error: threadError.message }, { status: 400 });
+
+    const revision = (thread ?? []).find((row) => String(row.id) === submissionId);
+    if (!revision || revision.message_type !== "revision") {
+      return Response.json({ error: "Revision request not found" }, { status: 404 });
+    }
+    const reversal = reversalOf(thread ?? [], revision);
+    const now = new Date().toISOString();
+    const { data: trashed, error: trashError } = await admin
+      .from("task_submissions")
+      .update({ deleted_at: now, deleted_by: user.id })
+      .in("id", reversal ? [revision.id, reversal.id] : [revision.id])
+      // Only rows still live — a second click can't refund twice.
+      .is("deleted_at", null)
+      .select("id");
+    if (trashError) return Response.json({ error: trashError.message }, { status: 400 });
+    const revisionTrashedNow = (trashed ?? []).some((row) => row.id === revision.id);
+
+    if (revisionTrashedNow && !revision.no_fault) {
+      const { data: task } = await admin
+        .from("assigned_tasks")
+        .select("revision_count")
+        .eq("id", id)
+        .single();
+      await admin
+        .from("assigned_tasks")
+        .update({ revision_count: Math.max(0, (task?.revision_count ?? 0) - 1), updated_at: now })
+        .eq("id", id);
+      const { data: assignees } = await admin
+        .from("assigned_task_assignees")
+        .select("id, accuracy_score")
+        .eq("assigned_task_id", id);
+      for (const row of assignees ?? []) {
+        await admin
+          .from("assigned_task_assignees")
+          .update({ accuracy_score: Math.min(100, ((row.accuracy_score as number) ?? 100) + 10), updated_at: now })
+          .eq("id", row.id);
+      }
+    }
+
+    return Response.json({ retracted: revision.id, reversal: reversal?.id ?? null });
+  }
+
   const { data, error } = await admin
     .from("task_submissions")
     .update(

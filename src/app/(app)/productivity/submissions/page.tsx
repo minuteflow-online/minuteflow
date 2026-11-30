@@ -908,10 +908,39 @@ They can be restored from the Trash view.`
    * Cancels a reversal made by mistake: the entry is trashed, and the task
    * goes back to approved. Nothing is destroyed — the row keeps deleted_at,
    * so the reversal is still there for anyone auditing the database.
+   *
+   * On a revision request it's "Delete": the request was sent by mistake, so
+   * it and the reversal that undid it go to trash and the VA gets back what
+   * it cost them. The task's status is left as it is.
    */
   const cancelReversal = useCallback(
     async (item: FeedItem) => {
       if (!item.task) return;
+      if (item.message_type === "revision") {
+        if (
+          !confirm(
+            "Delete this revision request? It was sent by mistake, so it's removed from the thread (with its reversal, if any) and the VA gets their points back. The task's status doesn't change."
+          )
+        ) {
+          return;
+        }
+        setBusyId(item.id);
+        try {
+          const res = await fetch(
+            `/api/assigned-tasks/${item.task.id}/submissions?submissionId=${item.id}&retract=1`,
+            { method: "DELETE" }
+          );
+          if (!res.ok) {
+            const data = await res.json().catch(() => ({}));
+            alert(data.error ?? "Unable to delete the revision request.");
+            return;
+          }
+          await load();
+        } finally {
+          setBusyId(null);
+        }
+        return;
+      }
       setBusyId(item.id);
       try {
         const res = await fetch(
@@ -2446,10 +2475,11 @@ function SubmissionEntry({
     const note = item.submission_comment?.trim() || item.content;
     return (
       <div className="pt-1.5">
+        <div className="flex items-center gap-1.5">
         <button
           type="button"
           onClick={() => setRevisionOpen((v) => !v)}
-          className="flex w-full min-w-0 items-center gap-1.5 text-left"
+          className="flex min-w-0 flex-1 items-center gap-1.5 text-left"
           title={revisionOpen ? "Collapse this revision request" : "Show the full revision request"}
         >
           <span
@@ -2469,6 +2499,19 @@ function SubmissionEntry({
               : ""}
           </span>
         </button>
+        {/* A revision request sent by mistake can be taken back: it goes to
+            trash with the reversal that undid it, and the VA gets back what it
+            cost them (Toni's call, 2026-11-29). */}
+        {canCancel && (
+          <button
+            onClick={() => onCancelReversal(item)}
+            className="shrink-0 text-[10px] font-semibold text-stone transition-colors hover:text-terracotta"
+            title="Delete this revision request — sent by mistake. Gives the VA back their points."
+          >
+            Delete
+          </button>
+        )}
+        </div>
 
         {revisionOpen && (
           <div className="mt-1 pl-1">
