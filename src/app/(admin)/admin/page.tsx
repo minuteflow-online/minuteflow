@@ -76,6 +76,7 @@ import { useUrlTab } from "@/hooks/useUrlTab";
 import { ADMIN_PERMISSION_BUNDLES, type AdminPermissionBundle } from "@/lib/adminPermissions";
 import { applyCorrection } from "@/lib/applyCorrection";
 import { hasFinancialAccess, hasAdminPanelAccess, hasAccountsClientsAccess, canGrantRoles } from "@/lib/financialAccess";
+import { shownInFilters } from "@/lib/filterVisibility";
 
 // Each of these renders behind its own `activeTab === "..."` check below, so
 // only one is ever visible at a time — but all 15 used to load eagerly on
@@ -2239,7 +2240,7 @@ function ScreenshotsTab({
             className="rounded-lg border border-sand bg-white px-3 py-1.5 text-xs text-espresso outline-none transition-colors focus:border-terracotta"
           >
             <option value="all">All VAs</option>
-            {profiles.filter((p) => p.is_active !== false).map((p) => (
+            {profiles.filter((p) => p.is_active !== false && shownInFilters(p)).map((p) => (
               <option key={p.id} value={p.id}>{p.full_name}</option>
             ))}
           </select>
@@ -4124,6 +4125,28 @@ They will not be able to clock in or start a timer. They can still sign in, work
                                   {normalizePosition(p.position) === "Output Based"
                                     ? "Already off — Output Based work is paid per task, not per hour."
                                     : "Cannot clock in or start a timer. They can still sign in and work on tasks."}
+                                </span>
+                              </span>
+                            </label>
+
+                            <label className="flex items-start gap-2 text-[12px] text-espresso cursor-pointer">
+                              <input
+                                type="checkbox"
+                                checked={Boolean(p.hidden_from_filters)}
+                                onChange={async (e) => {
+                                  await fetch("/api/users", {
+                                    method: "PATCH",
+                                    headers: { "Content-Type": "application/json" },
+                                    body: JSON.stringify({ user_id: p.id, hidden_from_filters: e.target.checked }),
+                                  });
+                                  fetchData();
+                                }}
+                                className="mt-[2px] h-3.5 w-3.5 rounded border-sand accent-terracotta cursor-pointer"
+                              />
+                              <span>
+                                Hide from filter lists
+                                <span className="block text-[11px] text-bark">
+                                  For test accounts. Left out of the &ldquo;All VAs&rdquo; style filter dropdowns; the account itself keeps working.
                                 </span>
                               </span>
                             </label>

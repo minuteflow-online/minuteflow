@@ -43,6 +43,7 @@ import type {
 import { normalizePosition } from "@/types/database";
 import { clockInBlockedReason, isWindowsBrowser, windowsWebBlockedReason } from "@/lib/clockInAccess";
 import { cappedCloseTime } from "@/lib/cappedCloseTime";
+import { shownInFilters } from "@/lib/filterVisibility";
 
 type DashboardTaskFormData = TaskFormData & { _skipClockIn?: boolean; _assignedTaskId?: number; _todoLabel?: string; _noSwitchConfirm?: boolean };
 
@@ -3838,7 +3839,7 @@ export default function DashboardPage() {
           orgTimezone={orgTimezone}
           variant="detail"
           isAdmin={hasBroadAdminAccess({ role })}
-          teamMembers={teamMembers.filter((m) => m.profile.pay_rate_type === "hourly").map((m) => ({ id: m.profile.id, name: m.profile.full_name }))}
+          teamMembers={teamMembers.filter((m) => m.profile.pay_rate_type === "hourly" && shownInFilters(m.profile)).map((m) => ({ id: m.profile.id, name: m.profile.full_name }))}
         />
       )}
 

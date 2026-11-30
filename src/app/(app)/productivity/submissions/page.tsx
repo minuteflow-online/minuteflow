@@ -43,6 +43,7 @@ import {
 } from "@/lib/submissionTime";
 import { buildShotSessions, exactCaptureTime, formatCaptureTime, type ReportLog, type ReportShot } from "@/lib/screenshotReport";
 import { CaptureGapPills, CaptureStatePills } from "@/components/ScreenshotReportPills";
+import { shownInFilters } from "@/lib/filterVisibility";
 
 type FeedItem = {
   id: number;
@@ -140,7 +141,7 @@ type PendingAttachment = {
   mime_type: string | null;
 };
 
-type TeamMember = { id: string; full_name: string; username: string };
+type TeamMember = { id: string; full_name: string; username: string; hidden_from_filters?: boolean | null };
 
 /** The client behind an account — only its name is shown on a card. */
 type ClientRow = { id: string; name: string };
@@ -1810,7 +1811,7 @@ This cannot be undone.`
             allLabel="All VAs"
             selected={vaFilter}
             onChange={setVaFilter}
-            options={teamMembers.map((m) => ({ value: m.id, label: m.full_name || m.username }))}
+            options={teamMembers.filter(shownInFilters).map((m) => ({ value: m.id, label: m.full_name || m.username }))}
           />
         )}
 

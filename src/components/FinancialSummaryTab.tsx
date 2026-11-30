@@ -7,6 +7,7 @@ import { computeHourlyGross, formatPayMoney, normalizePayCurrency, parsePhpPerUs
 import { isPayrollEligible } from "@/lib/payrollHours";
 import { grandTotal } from "@/lib/invoiceBalance";
 import { shiftHoursFromProfile, vaBudgetType, hourlyRateFromProfile } from "@/lib/budget";
+import { shownInFilters } from "@/lib/filterVisibility";
 
 
 /* ── Types ──────────────────────────────────────────────── */
@@ -27,6 +28,7 @@ interface AccountMapping {
 interface ProfileRow {
   id: string;
   full_name: string;
+  hidden_from_filters?: boolean | null;
   pay_rate: number;
   pay_rate_type: "hourly" | "daily" | "monthly" | "per_task";
   // Pay amounts on this row are converted to USD at load (see fetchData);
@@ -437,7 +439,7 @@ export default function FinancialSummaryTab({ timezone = "UTC" }: { timezone?: s
       fetch("/api/accounts"),
       supabase
         .from("profiles")
-        .select("id, full_name, pay_rate, pay_rate_type, pay_currency, role, is_active, position, shift_hours, shift_start, shift_end, daily_budget_limit, weekly_budget_limit, monthly_budget_limit"),
+        .select("id, full_name, pay_rate, pay_rate_type, pay_currency, role, is_active, hidden_from_filters, position, shift_hours, shift_start, shift_end, daily_budget_limit, weekly_budget_limit, monthly_budget_limit"),
       supabase
         .from("time_logs")
         .select(
@@ -1767,7 +1769,7 @@ export default function FinancialSummaryTab({ timezone = "UTC" }: { timezone?: s
               className="rounded-lg border border-sand px-3 py-1.5 text-[13px] text-espresso outline-none focus:border-terracotta"
             >
               <option value="">All VAs</option>
-              {vaProfiles.map((p) => (
+              {vaProfiles.filter(shownInFilters).map((p) => (
                 <option key={p.id} value={p.id}>
                   {p.full_name}
                 </option>
