@@ -5,6 +5,7 @@ import { createClient } from "@/lib/supabase/client";
 import type { Profile } from "@/types/database";
 import VaBroadcastsPortalTab from "@/components/VaBroadcastsPortalTab";
 import VAProfileTab from "@/components/VAProfileTab";
+import MyClientPosts from "@/components/MyClientPosts";
 import { normalizeByDateValue, isFixedPeriodRate, formatPayMoney, type ByDateValue } from "@/lib/payroll";
 import { useUrlTab } from "@/hooks/useUrlTab";
 import { hasModerationAccess, canReviewBugReports } from "@/lib/financialAccess";
@@ -2220,7 +2221,10 @@ export default function VaPortalPage() {
           <VaBroadcastsPortalTab category="onboarding" />
         )}
         {activeTab === "sops" && (
-          <ResourcesTab type="sop" label="SOPs" emptyLabel="SOPs" />
+          <>
+            <MyClientPosts kind="resources" />
+            <ResourcesTab type="sop" label="SOPs" emptyLabel="SOPs" />
+          </>
         )}
         {activeTab === "jobs" && (
           <VaBroadcastsPortalTab category="job_posting" />
@@ -2238,7 +2242,10 @@ export default function VaPortalPage() {
           <VaBroadcastsPortalTab category="training" />
         )}
         {activeTab === "memos" && (
-          <VaBroadcastsPortalTab category={["memo", "announcement"]} />
+          <>
+            <MyClientPosts kind="broadcasts" />
+            <VaBroadcastsPortalTab category={["memo", "announcement"]} />
+          </>
         )}
         {activeTab === "coaching_notes" && (
           <VaBroadcastsPortalTab category="coaching_notes" />
