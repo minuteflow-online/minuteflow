@@ -10,6 +10,8 @@ import ClientOrgTeamPanel from "@/components/ClientOrgTeamPanel";
 import ClientOrgTasksPanel from "@/components/ClientOrgTasksPanel";
 import ClientAssignTaskPanel from "@/components/ClientAssignTaskPanel";
 import ClientBugReportsPanel from "@/components/ClientBugReportsPanel";
+import ClientBroadcastsPanel from "@/components/ClientBroadcastsPanel";
+import ClientResourcesPanel from "@/components/ClientResourcesPanel";
 import { getTimezoneAbbr } from "@/lib/utils";
 
 /*
@@ -21,7 +23,7 @@ import { getTimezoneAbbr } from "@/lib/utils";
  * routes.
  */
 
-type ClientAdminTab = "overview" | "screenshots" | "team" | "task_assignments" | "bug_reports";
+type ClientAdminTab = "overview" | "screenshots" | "team" | "task_assignments" | "va_resources" | "va_broadcasts" | "bug_reports";
 type Section = "admin" | "team";
 
 // Icons copied from the real Admin panel's SIDEBAR_TABS so the two match.
@@ -72,6 +74,26 @@ const TABS: Record<ClientAdminTab, { label: string; subtitle: string; icon: Reac
       </svg>
     ),
   },
+  va_resources: {
+    label: "VA Resources",
+    subtitle: "SOPs, guides and links for your VAs",
+    icon: (
+      <svg className="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5">
+        <path d="M12 2L2 7l10 5 10-5-10-5z" />
+        <path d="M2 17l10 5 10-5" />
+        <path d="M2 12l10 5 10-5" />
+      </svg>
+    ),
+  },
+  va_broadcasts: {
+    label: "Broadcasts",
+    subtitle: "Send announcements to your VAs",
+    icon: (
+      <svg className="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5">
+        <path d="M22 12h-4l-3 9L9 3l-3 9H2" />
+      </svg>
+    ),
+  },
   bug_reports: {
     label: "Bugs & Requests",
     subtitle: "Report a bug or request a feature for MinuteFlow",
@@ -91,7 +113,7 @@ const GROUPS: Record<Section, Group[]> = {
     { id: "pinned", tabs: ["overview"] },
     { id: "activity", label: "Activity", tabs: ["screenshots"] },
   ],
-  team: [{ id: "team", label: "Team", tabs: ["team", "task_assignments", "bug_reports"] }],
+  team: [{ id: "team", label: "Team", tabs: ["team", "task_assignments", "va_resources", "va_broadcasts", "bug_reports"] }],
 };
 
 const SECTION_OF: Record<ClientAdminTab, Section> = {
@@ -99,6 +121,8 @@ const SECTION_OF: Record<ClientAdminTab, Section> = {
   screenshots: "admin",
   team: "team",
   task_assignments: "team",
+  va_resources: "team",
+  va_broadcasts: "team",
   bug_reports: "team",
 };
 
@@ -279,6 +303,8 @@ function ClientAdminPanel({ initialTab }: { initialTab: ClientAdminTab }) {
           )}
           {activeTab === "screenshots" && <ClientScreenshotsPanel key={refreshKey} />}
           {activeTab === "team" && <ClientOrgTeamPanel key={refreshKey} />}
+          {activeTab === "va_resources" && <ClientResourcesPanel key={refreshKey} />}
+          {activeTab === "va_broadcasts" && <ClientBroadcastsPanel key={refreshKey} />}
           {activeTab === "bug_reports" && <ClientBugReportsPanel key={refreshKey} />}
           {activeTab === "task_assignments" && (
             <div className="space-y-5">
