@@ -1,13 +1,15 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { Suspense, useEffect, useState } from "react";
 import Link from "next/link";
+import { useSearchParams } from "next/navigation";
 import ClientAdminOverview from "@/components/ClientAdminOverview";
 import ClientLiveTeamMonitor from "@/components/ClientLiveTeamMonitor";
 import ClientScreenshotsPanel from "@/components/ClientScreenshotsPanel";
 import ClientOrgTeamPanel from "@/components/ClientOrgTeamPanel";
 import ClientOrgTasksPanel from "@/components/ClientOrgTasksPanel";
 import ClientAssignTaskPanel from "@/components/ClientAssignTaskPanel";
+import ClientBugReportsPanel from "@/components/ClientBugReportsPanel";
 import { getTimezoneAbbr } from "@/lib/utils";
 
 /*
@@ -19,7 +21,7 @@ import { getTimezoneAbbr } from "@/lib/utils";
  * routes.
  */
 
-type ClientAdminTab = "overview" | "screenshots" | "team" | "task_assignments";
+type ClientAdminTab = "overview" | "screenshots" | "team" | "task_assignments" | "bug_reports";
 type Section = "admin" | "team";
 
 // Icons copied from the real Admin panel's SIDEBAR_TABS so the two match.
@@ -70,6 +72,16 @@ const TABS: Record<ClientAdminTab, { label: string; subtitle: string; icon: Reac
       </svg>
     ),
   },
+  bug_reports: {
+    label: "Bugs & Requests",
+    subtitle: "Report a bug or request a feature for MinuteFlow",
+    icon: (
+      <svg className="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5">
+        <path d="M12 2a4 4 0 014 4v1H8V6a4 4 0 014-4z" />
+        <path d="M5 10h14M12 7v12M6 10v4a6 6 0 0012 0v-4" />
+      </svg>
+    ),
+  },
 };
 
 type Group = { id: string; label?: string; tabs: ClientAdminTab[] };
@@ -79,7 +91,7 @@ const GROUPS: Record<Section, Group[]> = {
     { id: "pinned", tabs: ["overview"] },
     { id: "activity", label: "Activity", tabs: ["screenshots"] },
   ],
-  team: [{ id: "team", label: "Team", tabs: ["team", "task_assignments"] }],
+  team: [{ id: "team", label: "Team", tabs: ["team", "task_assignments", "bug_reports"] }],
 };
 
 const SECTION_OF: Record<ClientAdminTab, Section> = {
@@ -87,11 +99,32 @@ const SECTION_OF: Record<ClientAdminTab, Section> = {
   screenshots: "admin",
   team: "team",
   task_assignments: "team",
+  bug_reports: "team",
 };
 
+const isClientAdminTab = (v: string | null): v is ClientAdminTab => !!v && v in SECTION_OF;
+
+// useSearchParams needs a Suspense boundary; ?tab=team etc. opens that tab
+// (e.g. the "Invite a VA" link on an empty task form).
 export default function ClientAdminPage() {
-  const [activeTab, setActiveTab] = useState<ClientAdminTab>("overview");
-  const [section, setSection] = useState<Section>("admin");
+  return (
+    <Suspense>
+      <ClientAdminFromUrl />
+    </Suspense>
+  );
+}
+
+// Keyed on ?tab= so a link to another tab (from inside this page too)
+// actually switches to it.
+function ClientAdminFromUrl() {
+  const tabParam = useSearchParams().get("tab");
+  const initialTab: ClientAdminTab = isClientAdminTab(tabParam) ? tabParam : "overview";
+  return <ClientAdminPanel key={initialTab} initialTab={initialTab} />;
+}
+
+function ClientAdminPanel({ initialTab }: { initialTab: ClientAdminTab }) {
+  const [activeTab, setActiveTab] = useState<ClientAdminTab>(initialTab);
+  const [section, setSection] = useState<Section>(SECTION_OF[initialTab]);
   const [expanded, setExpanded] = useState<Set<string>>(new Set(["activity", "team"]));
   const [refreshKey, setRefreshKey] = useState(0);
   const [timezone, setTimezone] = useState("UTC");
@@ -246,6 +279,7 @@ export default function ClientAdminPage() {
           )}
           {activeTab === "screenshots" && <ClientScreenshotsPanel key={refreshKey} />}
           {activeTab === "team" && <ClientOrgTeamPanel key={refreshKey} />}
+          {activeTab === "bug_reports" && <ClientBugReportsPanel key={refreshKey} />}
           {activeTab === "task_assignments" && (
             <div className="space-y-5">
               <ClientAssignTaskPanel onAssigned={() => setRefreshKey((k) => k + 1)} />

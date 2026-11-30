@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import Link from "next/link";
 
 interface VaOption {
   id: string;
@@ -21,6 +22,7 @@ export default function ClientAssignTaskPanel({
   onClose?: () => void;
 }) {
   const [vas, setVas] = useState<VaOption[]>([]);
+  const [vasLoaded, setVasLoaded] = useState(false);
   const [open, setOpen] = useState(startOpen);
   const [vaId, setVaId] = useState("");
   const [taskName, setTaskName] = useState("");
@@ -50,7 +52,8 @@ export default function ClientAssignTaskPanel({
         setVas(active);
         setVaId((current) => current || active[0]?.id || "");
       })
-      .catch(() => {});
+      .catch(() => {})
+      .finally(() => setVasLoaded(true));
   }, []);
 
   const reset = () => {
@@ -106,11 +109,23 @@ export default function ClientAssignTaskPanel({
     onAssigned?.();
   };
 
+  if (!vasLoaded) return null;
+
   if (vas.length === 0) {
     return (
-      <div className="rounded-xl border border-sand bg-white p-4">
-        <p className="text-sm font-medium text-espresso">No VAs yet</p>
-        <p className="mt-1 text-xs text-stone">Invite a VA from Your Team before assigning tasks.</p>
+      <div className="rounded-xl border border-sand bg-white p-4 flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <p className="text-sm font-medium text-espresso">Add a VA first</p>
+          <p className="mt-1 text-xs text-stone">
+            A task needs a VA to do it. Invite one to your team, then come back to create the task.
+          </p>
+        </div>
+        <Link
+          href="/client/admin?tab=team"
+          className="shrink-0 px-3 py-1.5 rounded-lg bg-sage text-white text-[11px] font-semibold hover:bg-sage/90 transition-colors"
+        >
+          Invite a VA
+        </Link>
       </div>
     );
   }

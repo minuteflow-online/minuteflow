@@ -46,7 +46,9 @@ const CLIENT_API_ALLOWLIST: Rule[] = [
   { pattern: /^\/api\/drive-image$/, methods: ["GET"] },
   { pattern: /^\/api\/screenshots\/meta$/ },
   // Report Bug / Idea in the client header.
-  { pattern: /^\/api\/bug-reports$/, methods: ["POST"] },
+  // GET returns only the caller's own reports (and bug_reports' client rule
+  // allows nothing else) — the client's Bugs & Requests list.
+  { pattern: /^\/api\/bug-reports$/, methods: ["GET", "POST"] },
   { pattern: /^\/api\/bug-reports\/upload$/, methods: ["POST"] },
   // Their own profile photo, from the name chip in the top bar (the route
   // only ever writes the caller's own avatar).
