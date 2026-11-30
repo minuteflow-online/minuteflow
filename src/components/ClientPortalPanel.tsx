@@ -2,30 +2,78 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { createClient } from "@/lib/supabase/client";
+import AvatarUpload from "@/components/AvatarUpload";
+
+// The client's Portal, in the same shell as the staff Portal
+// (src/app/(app)/portal/page.tsx): left sidebar of tabs, page title +
+// subtitle, and the profile page's card chrome. Classes are lifted from there.
+
+type ClientPortalTab = "profile" | "organization" | "change_password";
+
+const TABS: { id: ClientPortalTab; label: string; subtitle: string; icon: React.ReactNode }[] = [
+  {
+    id: "profile",
+    label: "My Profile",
+    subtitle: "Your name, photo and sign-in email",
+    icon: (
+      <svg className="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5">
+        <path d="M20 21v-2a4 4 0 00-4-4H8a4 4 0 00-4 4v2" />
+        <circle cx="12" cy="7" r="4" />
+      </svg>
+    ),
+  },
+  {
+    id: "organization",
+    label: "Organization",
+    subtitle: "Your company's name and settings",
+    icon: (
+      <svg className="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5">
+        <rect x="4" y="2" width="16" height="20" rx="2" />
+        <path d="M9 22v-4h6v4M8 6h.01M16 6h.01M12 6h.01M12 10h.01M12 14h.01M16 10h.01M16 14h.01M8 10h.01M8 14h.01" />
+      </svg>
+    ),
+  },
+  {
+    id: "change_password",
+    label: "Change Password",
+    subtitle: "Update your account password",
+    icon: (
+      <svg className="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5">
+        <rect x="3" y="11" width="18" height="11" rx="2" ry="2" />
+        <path d="M7 11V7a5 5 0 0110 0v4" />
+      </svg>
+    ),
+  },
+];
+
+type Msg = { type: "ok" | "err"; text: string } | null;
+
+const LABEL = "text-[10px] font-semibold text-walnut tracking-wide uppercase";
+const VALUE = "text-[13px] text-espresso mt-0.5";
+const INPUT = "w-full rounded-lg border border-sand px-2 py-1.5 text-xs text-espresso outline-none bg-white";
+const BTN_PRIMARY = "px-3 py-1 rounded-lg bg-sage text-white text-[11px] font-semibold hover:bg-sage/90 transition-colors disabled:opacity-50";
+const BTN_SECONDARY = "px-3 py-1 rounded-lg text-[10px] font-semibold bg-stone/10 text-stone hover:bg-stone/20 transition-colors";
+
+function SaveMsg({ msg }: { msg: Msg }) {
+  if (!msg) return null;
+  return <p className={`text-xs font-medium ${msg.type === "ok" ? "text-sage" : "text-terracotta"}`}>{msg.text}</p>;
+}
 
 export default function ClientPortalPanel() {
   const supabase = createClient();
   const [loading, setLoading] = useState(true);
+  const [activeTab, setActiveTab] = useState<ClientPortalTab>("profile");
 
-  // Organization
-  const [orgId, setOrgId] = useState<string | null>(null);
-  const [orgName, setOrgName] = useState("");
-  const [trackMessagingTime, setTrackMessagingTime] = useState(false);
-  const [orgMsg, setOrgMsg] = useState<{ type: "ok" | "err"; text: string } | null>(null);
-  const [orgSaving, setOrgSaving] = useState(false);
-
-  // Profile
   const [profileId, setProfileId] = useState<string | null>(null);
   const [fullName, setFullName] = useState("");
+  const [avatarUrl, setAvatarUrl] = useState<string | null>(null);
   const [email, setEmail] = useState("");
-  const [profileMsg, setProfileMsg] = useState<{ type: "ok" | "err"; text: string } | null>(null);
-  const [profileSaving, setProfileSaving] = useState(false);
+  const [isOwner, setIsOwner] = useState(false);
 
-  // Password
-  const [newPassword, setNewPassword] = useState("");
-  const [confirmPassword, setConfirmPassword] = useState("");
-  const [pwMsg, setPwMsg] = useState<{ type: "ok" | "err"; text: string } | null>(null);
-  const [pwSaving, setPwSaving] = useState(false);
+  const [orgId, setOrgId] = useState<string | null>(null);
+  const [orgName, setOrgName] = useState("");
+  const [orgCreatedAt, setOrgCreatedAt] = useState<string | null>(null);
+  const [trackMessagingTime, setTrackMessagingTime] = useState(false);
 
   useEffect(() => {
     (async () => {
@@ -38,21 +86,24 @@ export default function ClientPortalPanel() {
       setEmail(user.email ?? "");
       const { data: profile } = await supabase
         .from("profiles")
-        .select("id, full_name, organization_id")
+        .select("id, full_name, avatar_url, organization_id")
         .eq("id", user.id)
         .single();
       if (profile) {
         setProfileId(profile.id);
         setFullName(profile.full_name ?? "");
+        setAvatarUrl(profile.avatar_url ?? null);
         if (profile.organization_id) {
           setOrgId(profile.organization_id);
           const { data: org } = await supabase
             .from("organizations")
-            .select("name, track_messaging_time")
+            .select("name, created_at, owner_profile_id, track_messaging_time")
             .eq("id", profile.organization_id)
             .single();
           if (org) {
             setOrgName(org.name ?? "");
+            setOrgCreatedAt(org.created_at ?? null);
+            setIsOwner(org.owner_profile_id === user.id);
             setTrackMessagingTime(Boolean(org.track_messaging_time));
           }
         }
@@ -62,167 +113,342 @@ export default function ClientPortalPanel() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  const saveOrg = useCallback(async () => {
-    if (!orgId || !orgName.trim()) return;
-    setOrgSaving(true);
-    setOrgMsg(null);
-    const { error } = await supabase.from("organizations").update({ name: orgName.trim() }).eq("id", orgId);
-    setOrgSaving(false);
-    setOrgMsg(error ? { type: "err", text: error.message } : { type: "ok", text: "Saved." });
-    setTimeout(() => setOrgMsg(null), 3000);
-  }, [supabase, orgId, orgName]);
-
-  const toggleTrackMessaging = useCallback(async () => {
-    if (!orgId) return;
-    const next = !trackMessagingTime;
-    setTrackMessagingTime(next);
-    await supabase.from("organizations").update({ track_messaging_time: next }).eq("id", orgId);
-  }, [supabase, orgId, trackMessagingTime]);
-
-  const saveProfile = useCallback(async () => {
-    if (!profileId || !fullName.trim()) return;
-    setProfileSaving(true);
-    setProfileMsg(null);
-    const { error } = await supabase.from("profiles").update({ full_name: fullName.trim() }).eq("id", profileId);
-    setProfileSaving(false);
-    setProfileMsg(error ? { type: "err", text: error.message } : { type: "ok", text: "Saved." });
-    setTimeout(() => setProfileMsg(null), 3000);
-  }, [supabase, profileId, fullName]);
-
-  const handlePasswordChange = useCallback(async () => {
-    if (!newPassword || newPassword.length < 6) {
-      setPwMsg({ type: "err", text: "Password must be at least 6 characters." });
-      return;
-    }
-    if (newPassword !== confirmPassword) {
-      setPwMsg({ type: "err", text: "Passwords don't match." });
-      return;
-    }
-    setPwSaving(true);
-    setPwMsg(null);
-    const { error } = await supabase.auth.updateUser({ password: newPassword });
-    setPwSaving(false);
-    if (error) {
-      setPwMsg({ type: "err", text: error.message });
-      return;
-    }
-    setNewPassword("");
-    setConfirmPassword("");
-    setPwMsg({ type: "ok", text: "Password updated!" });
-    setTimeout(() => setPwMsg(null), 3000);
-  }, [supabase, newPassword, confirmPassword]);
-
   if (loading) {
     return (
-      <div className="flex items-center gap-2 py-6 text-sm text-stone">
-        <div className="h-4 w-4 rounded-full border-2 border-sand border-t-terracotta animate-spin" />
-        Loading...
+      <div className="flex min-h-[60vh] items-center justify-center">
+        <div className="h-6 w-6 rounded-full border-2 border-sand border-t-terracotta animate-spin" />
       </div>
     );
   }
 
+  const tab = TABS.find((t) => t.id === activeTab) ?? TABS[0];
+
   return (
-    <div className="space-y-5 max-w-lg">
-      {/* Organization */}
-      <div className="rounded-xl border border-sand bg-white p-4 space-y-3">
-        <h3 className="text-xs font-bold text-espresso uppercase tracking-wide">Organization</h3>
-        {orgMsg && (
-          <p className={`text-xs font-medium ${orgMsg.type === "ok" ? "text-sage" : "text-terracotta"}`}>{orgMsg.text}</p>
-        )}
-        <div>
-          <label className="block text-[11px] font-semibold text-walnut mb-1">Organization Name</label>
-          <input
-            type="text"
-            value={orgName}
-            onChange={(e) => setOrgName(e.target.value)}
-            className="w-full rounded-lg border border-sand px-2 py-1.5 text-xs text-espresso outline-none bg-white"
-          />
-        </div>
-        <button
-          onClick={saveOrg}
-          disabled={orgSaving}
-          className="px-3 py-1.5 rounded-lg bg-sage text-white text-[11px] font-semibold hover:bg-sage/90 transition-colors disabled:opacity-50"
-        >
-          {orgSaving ? "Saving..." : "Save"}
-        </button>
-
-        <div className="flex items-center justify-between pt-2 border-t border-parchment">
-          <div>
-            <p className="text-[12px] font-semibold text-espresso">Track messaging time as billable</p>
-            <p className="text-[11px] text-stone">Counts time your VA spends replying to you toward billable hours.</p>
+    <div className="flex min-h-[calc(100vh-56px)]">
+      {/* ─── Left Sidebar ───────────────────────────────────── */}
+      <aside className="w-56 shrink-0 border-r border-sand bg-parchment">
+        <div className="sticky top-14 pt-4 pb-6">
+          <div className="px-4 pb-3 border-b border-sand mb-3">
+            <p className="text-[11px] font-bold text-stone tracking-widest uppercase">Portal</p>
+            <p className="text-xs font-medium text-espresso mt-0.5 truncate">{fullName || email}</p>
           </div>
-          <button
-            type="button"
-            onClick={toggleTrackMessaging}
-            className={`relative inline-flex h-4 w-7 shrink-0 items-center rounded-full transition-colors ${trackMessagingTime ? "bg-sage" : "bg-stone/30"}`}
-          >
-            <span className={`inline-block h-3 w-3 transform rounded-full bg-white transition-transform ${trackMessagingTime ? "translate-x-3.5" : "translate-x-0.5"}`} />
-          </button>
+          <nav className="space-y-0.5 px-2">
+            {TABS.map((t) => {
+              const isActive = activeTab === t.id;
+              return (
+                <button
+                  key={t.id}
+                  onClick={() => setActiveTab(t.id)}
+                  className={`w-full flex items-center gap-2.5 px-3 py-2 rounded-lg text-[13px] font-medium transition-colors cursor-pointer ${
+                    isActive ? "bg-terracotta text-white" : "text-walnut hover:bg-sand hover:text-espresso"
+                  }`}
+                >
+                  {t.icon}
+                  {t.label}
+                </button>
+              );
+            })}
+          </nav>
         </div>
-      </div>
+      </aside>
 
-      {/* My Profile */}
-      <div className="rounded-xl border border-sand bg-white p-4 space-y-3">
-        <h3 className="text-xs font-bold text-espresso uppercase tracking-wide">My Profile</h3>
-        {profileMsg && (
-          <p className={`text-xs font-medium ${profileMsg.type === "ok" ? "text-sage" : "text-terracotta"}`}>{profileMsg.text}</p>
+      {/* ─── Main Content ───────────────────────────────────── */}
+      <main className="flex-1 min-w-0 p-8">
+        <div className="mb-6">
+          <h1 className="text-xl font-bold text-espresso">{tab.label}</h1>
+          <p className="text-sm text-stone mt-0.5">{tab.subtitle}</p>
+        </div>
+
+        {activeTab === "profile" && profileId && (
+          <div className="max-w-2xl space-y-5">
+            <ProfileCard
+              profileId={profileId}
+              fullName={fullName}
+              avatarUrl={avatarUrl}
+              email={email}
+              roleLabel={isOwner ? "Team owner" : "Co-admin"}
+              orgName={orgName}
+              onNameSaved={setFullName}
+              onAvatar={setAvatarUrl}
+            />
+          </div>
         )}
-        <div>
-          <label className="block text-[11px] font-semibold text-walnut mb-1">Full Name</label>
-          <input
-            type="text"
-            value={fullName}
-            onChange={(e) => setFullName(e.target.value)}
-            className="w-full rounded-lg border border-sand px-2 py-1.5 text-xs text-espresso outline-none bg-white"
-          />
-        </div>
-        <div>
-          <label className="block text-[11px] font-semibold text-walnut mb-1">Email</label>
-          <input
-            type="email"
-            value={email}
-            disabled
-            className="w-full rounded-lg border border-sand px-2 py-1.5 text-xs text-stone outline-none bg-parchment"
-          />
-        </div>
-        <button
-          onClick={saveProfile}
-          disabled={profileSaving}
-          className="px-3 py-1.5 rounded-lg bg-sage text-white text-[11px] font-semibold hover:bg-sage/90 transition-colors disabled:opacity-50"
-        >
-          {profileSaving ? "Saving..." : "Save"}
-        </button>
+        {activeTab === "organization" && orgId && (
+          <div className="max-w-2xl space-y-5">
+            <OrganizationCard orgId={orgId} orgName={orgName} createdAt={orgCreatedAt} onSaved={setOrgName} />
+            <MessagingTimeCard orgId={orgId} enabled={trackMessagingTime} onChange={setTrackMessagingTime} />
+          </div>
+        )}
+        {activeTab === "change_password" && <ChangePasswordCard />}
+      </main>
+    </div>
+  );
+}
+
+// ── My Profile ─────────────────────────────────────────────────────────────
+
+function ProfileCard({
+  profileId,
+  fullName,
+  avatarUrl,
+  email,
+  roleLabel,
+  orgName,
+  onNameSaved,
+  onAvatar,
+}: {
+  profileId: string;
+  fullName: string;
+  avatarUrl: string | null;
+  email: string;
+  roleLabel: string;
+  orgName: string;
+  onNameSaved: (name: string) => void;
+  onAvatar: (url: string) => void;
+}) {
+  const supabase = createClient();
+  const [editing, setEditing] = useState(false);
+  const [name, setName] = useState(fullName);
+  const [saving, setSaving] = useState(false);
+  const [msg, setMsg] = useState<Msg>(null);
+
+  const save = async () => {
+    if (!name.trim()) return;
+    setSaving(true);
+    setMsg(null);
+    const { error } = await supabase.from("profiles").update({ full_name: name.trim() }).eq("id", profileId);
+    setSaving(false);
+    if (error) {
+      setMsg({ type: "err", text: error.message });
+      return;
+    }
+    onNameSaved(name.trim());
+    setEditing(false);
+    setMsg({ type: "ok", text: "Saved!" });
+    setTimeout(() => setMsg(null), 3000);
+  };
+
+  return (
+    <div className="rounded-xl border border-sand bg-white p-4">
+      <div className="flex items-center justify-between mb-3">
+        <h3 className="text-[10px] font-bold text-espresso uppercase tracking-wide">Basic Information</h3>
+        {!editing && (
+          <button onClick={() => { setName(fullName); setEditing(true); }} className={BTN_SECONDARY}>
+            Edit
+          </button>
+        )}
       </div>
 
-      {/* Change Password */}
-      <div className="rounded-xl border border-sand bg-white p-4 space-y-3">
-        <h3 className="text-xs font-bold text-espresso uppercase tracking-wide">Change Password</h3>
-        {pwMsg && <p className={`text-xs font-medium ${pwMsg.type === "ok" ? "text-sage" : "text-terracotta"}`}>{pwMsg.text}</p>}
-        <div>
-          <label className="block text-[11px] font-semibold text-walnut mb-1">New Password</label>
-          <input
-            type="password"
-            value={newPassword}
-            onChange={(e) => setNewPassword(e.target.value)}
-            className="w-full rounded-lg border border-sand px-2 py-1.5 text-xs text-espresso outline-none bg-white"
-          />
+      <div className="flex items-start gap-6">
+        <div className="shrink-0">
+          <AvatarUpload avatarUrl={avatarUrl} fullName={fullName} size={96} hint onUploaded={onAvatar} />
         </div>
+        <div className="min-w-0 flex-1 space-y-3">
+          <div className="grid grid-cols-2 gap-x-4 gap-y-3 max-w-sm">
+            <div>
+              <p className={LABEL}>Full Name</p>
+              {editing ? (
+                <input type="text" value={name} onChange={(e) => setName(e.target.value)} className={`${INPUT} mt-1`} />
+              ) : (
+                <p className={VALUE}>{fullName || "—"}</p>
+              )}
+            </div>
+            <div>
+              <p className={LABEL}>Role</p>
+              <p className={VALUE}>{roleLabel}</p>
+            </div>
+            <div>
+              <p className={LABEL}>Email</p>
+              <p className={`${VALUE} break-all`}>{email || "—"}</p>
+            </div>
+            <div>
+              <p className={LABEL}>Organization</p>
+              <p className={VALUE}>{orgName || "—"}</p>
+            </div>
+          </div>
+          {editing && (
+            <div className="flex items-center gap-3 pt-1">
+              <button onClick={save} disabled={saving} className={BTN_PRIMARY}>
+                {saving ? "Saving…" : "Save"}
+              </button>
+              <button onClick={() => setEditing(false)} className={BTN_SECONDARY}>
+                Cancel
+              </button>
+            </div>
+          )}
+          <SaveMsg msg={msg} />
+        </div>
+      </div>
+    </div>
+  );
+}
+
+// ── Organization ───────────────────────────────────────────────────────────
+
+function OrganizationCard({
+  orgId,
+  orgName,
+  createdAt,
+  onSaved,
+}: {
+  orgId: string;
+  orgName: string;
+  createdAt: string | null;
+  onSaved: (name: string) => void;
+}) {
+  const supabase = createClient();
+  const [editing, setEditing] = useState(false);
+  const [name, setName] = useState(orgName);
+  const [saving, setSaving] = useState(false);
+  const [msg, setMsg] = useState<Msg>(null);
+
+  const save = async () => {
+    if (!name.trim()) return;
+    setSaving(true);
+    setMsg(null);
+    const { error } = await supabase.from("organizations").update({ name: name.trim() }).eq("id", orgId);
+    setSaving(false);
+    if (error) {
+      setMsg({ type: "err", text: error.message });
+      return;
+    }
+    onSaved(name.trim());
+    setEditing(false);
+    setMsg({ type: "ok", text: "Saved!" });
+    setTimeout(() => setMsg(null), 3000);
+  };
+
+  const since = createdAt
+    ? new Date(createdAt).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" })
+    : "—";
+
+  return (
+    <div className="rounded-xl border border-sand bg-white p-4">
+      <div className="flex items-center justify-between mb-3">
+        <h3 className="text-[10px] font-bold text-espresso uppercase tracking-wide">Organization</h3>
+        {!editing && (
+          <button onClick={() => { setName(orgName); setEditing(true); }} className={BTN_SECONDARY}>
+            Edit
+          </button>
+        )}
+      </div>
+      <div className="space-y-3">
+        <div className="grid grid-cols-2 gap-x-4 gap-y-3 max-w-sm">
+          <div>
+            <p className={LABEL}>Organization Name</p>
+            {editing ? (
+              <input type="text" value={name} onChange={(e) => setName(e.target.value)} className={`${INPUT} mt-1`} />
+            ) : (
+              <p className={VALUE}>{orgName || "—"}</p>
+            )}
+          </div>
+          <div>
+            <p className={LABEL}>On MinuteFlow since</p>
+            <p className={VALUE}>{since}</p>
+          </div>
+        </div>
+        {editing && (
+          <div className="flex items-center gap-3 pt-1">
+            <button onClick={save} disabled={saving} className={BTN_PRIMARY}>
+              {saving ? "Saving…" : "Save"}
+            </button>
+            <button onClick={() => setEditing(false)} className={BTN_SECONDARY}>
+              Cancel
+            </button>
+          </div>
+        )}
+        <SaveMsg msg={msg} />
+      </div>
+    </div>
+  );
+}
+
+function MessagingTimeCard({
+  orgId,
+  enabled,
+  onChange,
+}: {
+  orgId: string;
+  enabled: boolean;
+  onChange: (next: boolean) => void;
+}) {
+  const supabase = createClient();
+  const toggle = useCallback(async () => {
+    const next = !enabled;
+    onChange(next);
+    const { error } = await supabase.from("organizations").update({ track_messaging_time: next }).eq("id", orgId);
+    if (error) onChange(!next);
+  }, [supabase, orgId, enabled, onChange]);
+
+  return (
+    <div className="rounded-xl border border-sand bg-white p-4">
+      <h3 className="text-[10px] font-bold text-espresso uppercase tracking-wide mb-3">Billable Time</h3>
+      <div className="flex items-center justify-between gap-4">
         <div>
-          <label className="block text-[11px] font-semibold text-walnut mb-1">Confirm Password</label>
-          <input
-            type="password"
-            value={confirmPassword}
-            onChange={(e) => setConfirmPassword(e.target.value)}
-            className="w-full rounded-lg border border-sand px-2 py-1.5 text-xs text-espresso outline-none bg-white"
-          />
+          <p className="text-[13px] font-semibold text-espresso">Track messaging time as billable</p>
+          <p className="text-[11px] text-stone">Counts time your VA spends replying to you toward billable hours.</p>
         </div>
         <button
-          onClick={handlePasswordChange}
-          disabled={pwSaving}
-          className="px-3 py-1.5 rounded-lg bg-sage text-white text-[11px] font-semibold hover:bg-sage/90 transition-colors disabled:opacity-50"
+          type="button"
+          onClick={toggle}
+          aria-pressed={enabled}
+          className={`relative inline-flex h-4 w-7 shrink-0 items-center rounded-full transition-colors ${enabled ? "bg-sage" : "bg-stone/30"}`}
         >
-          {pwSaving ? "Updating..." : "Update Password"}
+          <span className={`inline-block h-3 w-3 transform rounded-full bg-white transition-transform ${enabled ? "translate-x-3.5" : "translate-x-0.5"}`} />
         </button>
+      </div>
+    </div>
+  );
+}
+
+// ── Change Password ────────────────────────────────────────────────────────
+
+function ChangePasswordCard() {
+  const supabase = createClient();
+  const [newPassword, setNewPassword] = useState("");
+  const [confirmPassword, setConfirmPassword] = useState("");
+  const [saving, setSaving] = useState(false);
+  const [msg, setMsg] = useState<Msg>(null);
+
+  const save = async () => {
+    if (!newPassword || newPassword.length < 6) {
+      setMsg({ type: "err", text: "Password must be at least 6 characters." });
+      return;
+    }
+    if (newPassword !== confirmPassword) {
+      setMsg({ type: "err", text: "Passwords don't match." });
+      return;
+    }
+    setSaving(true);
+    setMsg(null);
+    const { error } = await supabase.auth.updateUser({ password: newPassword });
+    setSaving(false);
+    if (error) {
+      setMsg({ type: "err", text: error.message });
+      return;
+    }
+    setNewPassword("");
+    setConfirmPassword("");
+    setMsg({ type: "ok", text: "Password updated!" });
+    setTimeout(() => setMsg(null), 3000);
+  };
+
+  return (
+    <div className="max-w-lg rounded-xl border border-sand bg-white p-4 space-y-3">
+      <h3 className="text-[10px] font-bold text-espresso uppercase tracking-wide">Change Password</h3>
+      <div>
+        <p className={`${LABEL} mb-1`}>New Password</p>
+        <input type="password" value={newPassword} onChange={(e) => setNewPassword(e.target.value)} className={INPUT} />
+      </div>
+      <div>
+        <p className={`${LABEL} mb-1`}>Confirm Password</p>
+        <input type="password" value={confirmPassword} onChange={(e) => setConfirmPassword(e.target.value)} className={INPUT} />
+      </div>
+      <div className="flex items-center gap-3">
+        <button onClick={save} disabled={saving} className={BTN_PRIMARY}>
+          {saving ? "Updating…" : "Update Password"}
+        </button>
+        <SaveMsg msg={msg} />
       </div>
     </div>
   );
