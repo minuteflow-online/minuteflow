@@ -23,6 +23,23 @@ function SignUpClientForm() {
   // organization; it's just recorded as an AAO client (no payroll access).
   const fromAao = !code && searchParams.get("from") === "aao";
 
+  // After signup (?sent=1): the account exists but the email isn't confirmed
+  // yet, so there's nothing to sign in to — say what happens next.
+  if (searchParams.get("sent") === "1") {
+    return (
+      <div className="space-y-4 text-center">
+        <h2 className="font-serif text-xl font-bold text-espresso">Check your email</h2>
+        <p className="text-sm text-bark">
+          We sent you a link to confirm your account. Open it, then sign in to get started.
+        </p>
+        <p className="text-xs text-stone">Can&apos;t find it? Check your spam or promotions folder.</p>
+        <Link href="/login" className="inline-block text-sm font-medium text-terracotta hover:underline">
+          Go to sign in
+        </Link>
+      </div>
+    );
+  }
+
   return (
     <>
       <h2 className="mb-6 text-center font-serif text-xl font-bold text-espresso">

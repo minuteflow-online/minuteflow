@@ -60,7 +60,7 @@ export default function ClientBoardPanel() {
       <div className="rounded-xl border border-sand bg-white p-4">
         <p className="text-sm font-medium text-espresso">No VAs yet</p>
         <p className="mt-1 text-xs text-stone">
-          Invite a VA from Your Team above to see their board and calendar here.
+          Invite a VA from Admin → Team to see their board and calendar here.
         </p>
       </div>
     );
