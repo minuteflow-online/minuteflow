@@ -139,7 +139,12 @@ export async function signUpClient(
       supabase.auth.signUp({
         email,
         password,
-        options: { data: { full_name: fullName } },
+        options: {
+          data: { full_name: fullName },
+          // After "Confirm my email", land on Sign In with a "your email is
+          // confirmed" note instead of a bare page.
+          emailRedirectTo: `${process.env.NEXT_PUBLIC_SITE_URL || "https://minuteflow.click"}/login?confirmed=1`,
+        },
       }),
       12000
     );

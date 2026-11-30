@@ -1,12 +1,24 @@
 "use client";
 
 import Link from "next/link";
-import { useActionState, useState } from "react";
+import { Suspense, useActionState, useState } from "react";
+import { useSearchParams } from "next/navigation";
 import { signIn } from "@/app/actions/auth";
 
 export default function LoginPage() {
+  return (
+    <Suspense>
+      <LoginForm />
+    </Suspense>
+  );
+}
+
+function LoginForm() {
   const [state, formAction, pending] = useActionState(signIn, null);
   const [showPassword, setShowPassword] = useState(false);
+  // A new client arrives here from the "confirm your email" link
+  // (signup sets emailRedirectTo to /login?confirmed=1).
+  const confirmed = useSearchParams().get("confirmed") === "1";
 
   return (
     <>
@@ -15,6 +27,11 @@ export default function LoginPage() {
       </h2>
 
       <form action={formAction} className="space-y-4">
+        {confirmed && !state?.error && (
+          <div className="rounded-md bg-sage-soft px-3 py-2 text-sm text-sage">
+            ✓ Your email is confirmed. Sign in to get started.
+          </div>
+        )}
         {state?.error && (
           <div className="rounded-md bg-terracotta-soft px-3 py-2 text-sm text-terracotta">
             {state.error}
