@@ -8,6 +8,8 @@ import { createClient } from "@/lib/supabase/client";
 import type { PaymentAccountDetails } from "@/types/database";
 import { shiftHoursFromProfile, vaBudgetType, hourlyRateFromProfile } from "@/lib/budget";
 import { formatPayMoney, normalizePayCurrency, payCurrencySymbol } from "@/lib/payroll";
+import { loadPaymentAccounts, savePaymentAccounts } from "@/lib/paymentAccounts";
+import { hasFinancialAccess } from "@/lib/financialAccess";
 
 // ── Types ──────────────────────────────────────────────────────────────────
 
@@ -98,13 +100,15 @@ export default function TeamProfilePanel({ userId, isAdmin }: { userId: string; 
   const [files, setFiles] = useState<ProfileFile[]>([]);
   const [loading, setLoading] = useState(true);
   const [currentUser, setCurrentUser] = useState<{ id: string; name: string } | null>(null);
+  // Payment details are private: the person themself and finance-access staff only.
+  const [seesPayment, setSeesPayment] = useState(false);
 
   const load = useCallback(async () => {
     const [authRes, profileRes, milestonesRes, notesRes, linksRes, filesRes] = await Promise.all([
       supabase.auth.getUser(),
       supabase
         .from("profiles")
-        .select("id,full_name,username,department,position,phone,address,emergency_contact_name,emergency_contact_phone,birthday,date_started,payment_accounts,pay_rate,pay_rate_type,pay_currency,work_days,shift_hours,shift_start,shift_end,daily_budget_unit,daily_budget_limit,weekly_budget_limit,monthly_budget_limit")
+        .select("id,full_name,username,department,position,phone,address,emergency_contact_name,emergency_contact_phone,birthday,date_started,pay_rate,pay_rate_type,pay_currency,work_days,shift_hours,shift_start,shift_end,daily_budget_unit,daily_budget_limit,weekly_budget_limit,monthly_budget_limit")
         .eq("id", userId)
         .single(),
       supabase.from("profile_milestones").select("*").eq("user_id", userId).order("milestone_date", { ascending: false }),
@@ -116,10 +120,11 @@ export default function TeamProfilePanel({ userId, isAdmin }: { userId: string; 
     if (authRes.data.user) {
       const { data: cp } = await supabase
         .from("profiles")
-        .select("full_name")
+        .select("full_name, role, department")
         .eq("id", authRes.data.user.id)
         .single();
       setCurrentUser({ id: authRes.data.user.id, name: (cp as { full_name?: string } | null)?.full_name || "Unknown" });
+      setSeesPayment(authRes.data.user.id === userId || hasFinancialAccess(cp as { role?: string; department?: string } | null));
     }
 
     setProfile((profileRes.data as ExtendedProfile | null) ?? null);
@@ -151,12 +156,12 @@ export default function TeamProfilePanel({ userId, isAdmin }: { userId: string; 
         isAdmin={isAdmin}
         onRefresh={load}
       />
-      <PaymentInfoSection
-        profile={profile}
-        userId={userId}
-        isAdmin={isAdmin}
-        onRefresh={load}
-      />
+      {seesPayment && (
+        <PaymentInfoSection
+          userId={userId}
+          isAdmin={isAdmin}
+        />
+      )}
       <ScheduleCard profile={profile} userId={userId} canEdit={isAdmin} onSaved={load} />
       <ShiftBudgetSection
         profile={profile}
@@ -440,18 +445,21 @@ function PersonalInfoSection({
 // ── Payment Info Section ───────────────────────────────────────────────────
 
 function PaymentInfoSection({
-  profile,
   userId,
   isAdmin,
-  onRefresh,
 }: {
-  profile: ExtendedProfile | null;
   userId: string;
   isAdmin: boolean;
-  onRefresh: () => void;
 }) {
   const supabase = createClient();
-  const pa = profile?.payment_accounts || {};
+  // Payment details live in the private profile_payment_accounts table.
+  const [pa, setPa] = useState<PaymentAccountDetails>({});
+  useEffect(() => {
+    let cancelled = false;
+    loadPaymentAccounts(supabase, userId).then((next) => { if (!cancelled) setPa(next); });
+    return () => { cancelled = true; };
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [userId]);
   const [editing, setEditing] = useState(false);
   const [saving, setSaving] = useState(false);
   const [gcashNumber, setGcashNumber] = useState(pa.gcash?.number || "");
@@ -462,14 +470,14 @@ function PaymentInfoSection({
   const [paypalEmail, setPaypalEmail] = useState(pa.paypal?.email || "");
 
   useEffect(() => {
-    const p = profile?.payment_accounts || {};
+    const p = pa;
     setGcashNumber(p.gcash?.number || "");
     setGcashName(p.gcash?.name || "");
     setBankName(p.bank_transfer?.bank || p.bank_deposit?.bank || "");
     setBankAccount(p.bank_transfer?.account || p.bank_deposit?.account || "");
     setBankHolder(p.bank_transfer?.name || p.bank_deposit?.name || "");
     setPaypalEmail(p.paypal?.email || "");
-  }, [profile]);
+  }, [pa]);
 
   const handleSave = async () => {
     setSaving(true);
@@ -487,13 +495,11 @@ function PaymentInfoSection({
     if (paypalEmail) {
       payment_accounts.paypal = { email: paypalEmail };
     }
-    await supabase
-      .from("profiles")
-      .update({ payment_accounts: Object.keys(payment_accounts).length > 0 ? payment_accounts : null })
-      .eq("id", userId);
+    const { error } = await savePaymentAccounts(supabase, userId, payment_accounts);
     setSaving(false);
+    if (error) return;
+    setPa(payment_accounts);
     setEditing(false);
-    onRefresh();
   };
 
   const hasPayment = !!(pa.gcash?.number || pa.bank_transfer?.bank || pa.bank_deposit?.bank || pa.paypal?.email);
