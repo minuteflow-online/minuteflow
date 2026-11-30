@@ -151,7 +151,6 @@ export async function POST(request: Request) {
       position: position || null,
       department: department || null,
       role: "va",
-      payment_accounts: paymentAccounts,
       employment_type: (invite as { employment_type?: string | null }).employment_type || null,
       requires_extension: (invite as { requires_extension?: boolean }).requires_extension === true,
       extension_popup_shown: false,
@@ -161,6 +160,14 @@ export async function POST(request: Request) {
   if (profileError) {
     console.error("Profile update error:", profileError.message);
     // Non-fatal — user is created, profile will be partially populated
+  }
+
+  // Payment details go to the private profile_payment_accounts table, never profiles.
+  if (Object.keys(paymentAccounts).length > 0) {
+    const { error: payError } = await adminClient
+      .from("profile_payment_accounts")
+      .upsert({ profile_id: userId, payment_accounts: paymentAccounts }, { onConflict: "profile_id" });
+    if (payError) console.error("Payment accounts save error:", payError.message);
   }
 
   // 5. Mark invite as used

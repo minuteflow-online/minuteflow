@@ -17,7 +17,28 @@ function SignUpClientForm() {
   const [state, formAction, pending] = useActionState(signUpClient, null);
   // A co-admin invite link (?code=…) joins an existing team instead of
   // creating a new organization.
-  const code = useSearchParams().get("code");
+  const searchParams = useSearchParams();
+  const code = searchParams.get("code");
+  // The AAO signup link (?from=aao) — the client still creates their own
+  // organization; it's just recorded as an AAO client (no payroll access).
+  const fromAao = !code && searchParams.get("from") === "aao";
+
+  // After signup (?sent=1): the account exists but the email isn't confirmed
+  // yet, so there's nothing to sign in to — say what happens next.
+  if (searchParams.get("sent") === "1") {
+    return (
+      <div className="space-y-4 text-center">
+        <h2 className="font-serif text-xl font-bold text-espresso">Check your email</h2>
+        <p className="text-sm text-bark">
+          We sent you a link to confirm your account. Open it, then sign in to get started.
+        </p>
+        <p className="text-xs text-stone">Can&apos;t find it? Check your spam or promotions folder.</p>
+        <Link href="/login" className="inline-block text-sm font-medium text-terracotta hover:underline">
+          Go to sign in
+        </Link>
+      </div>
+    );
+  }
 
   return (
     <>
@@ -40,6 +61,15 @@ function SignUpClientForm() {
             </p>
           </>
         ) : (
+        <>
+        {fromAao && (
+          <>
+            <input type="hidden" name="from" value="aao" />
+            <p className="rounded-md bg-parchment px-3 py-2 text-sm text-bark">
+              You&apos;re signing up as an AAO client. Your VAs&apos; pay is handled by AAO.
+            </p>
+          </>
+        )}
         <div>
           <label
             htmlFor="org_name"
@@ -56,6 +86,7 @@ function SignUpClientForm() {
             className="w-full rounded-md border border-sand bg-cream/50 px-3 py-2 text-sm text-ink placeholder:text-stone focus:border-terracotta focus:outline-none focus:ring-1 focus:ring-terracotta"
           />
         </div>
+        </>
         )}
 
         <div>

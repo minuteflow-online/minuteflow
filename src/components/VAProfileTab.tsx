@@ -10,6 +10,7 @@ import BudgetWidget from "@/components/BudgetWidget";
 import VaAccountAssignments from "@/components/VaAccountAssignments";
 import AccountBudgetAllocation from "@/components/AccountBudgetAllocation";
 import { vaBudgetType } from "@/lib/budget";
+import { loadPaymentAccounts, savePaymentAccounts } from "@/lib/paymentAccounts";
 import { formatPayMoney } from "@/lib/payroll";
 import { displayRole, formatTenure } from "@/lib/utils";
 
@@ -139,7 +140,7 @@ export default function VAProfileTab({
       </CollapsibleCard>
       <BudgetAndRateSection profile={profile} />
       <ExtendedInfoSection extProfile={extProfile} userId={userId} onRefresh={load} />
-      <PaymentInfoSection profile={profile} onSaved={onSaved} />
+      <PaymentInfoSection profile={profile} />
       <LinksSection links={links} userId={userId} onRefresh={load} />
       <FilesSection files={files} userId={userId} onRefresh={load} />
       <MilestonesSection milestones={milestones} userId={userId} onRefresh={load} />
@@ -519,15 +520,16 @@ function ExtendedInfoSection({
 
 // ── Payment Info Section ───────────────────────────────────────────────────
 
-function PaymentInfoSection({
-  profile,
-  onSaved,
-}: {
-  profile: Profile;
-  onSaved: (p: Profile) => void;
-}) {
+function PaymentInfoSection({ profile }: { profile: Profile }) {
   const supabase = createClient();
-  const pa = profile.payment_accounts || {};
+  // Payment details live in the private profile_payment_accounts table.
+  const [pa, setPa] = useState<PaymentAccountDetails>({});
+  useEffect(() => {
+    let cancelled = false;
+    loadPaymentAccounts(supabase, profile.id).then((next) => { if (!cancelled) setPa(next); });
+    return () => { cancelled = true; };
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [profile.id]);
   const [editing, setEditing] = useState(false);
   const [saving, setSaving] = useState(false);
   const [saveMsg, setSaveMsg] = useState<{ type: "ok" | "err"; text: string } | null>(null);
@@ -539,14 +541,14 @@ function PaymentInfoSection({
   const [paypalEmail, setPaypalEmail] = useState(pa.paypal?.email || "");
 
   useEffect(() => {
-    const p = profile.payment_accounts || {};
+    const p = pa;
     setGcashNumber(p.gcash?.number || "");
     setGcashName(p.gcash?.name || "");
     setBankName(p.bank_transfer?.bank || p.bank_deposit?.bank || "");
     setBankAccount(p.bank_transfer?.account || p.bank_deposit?.account || "");
     setBankHolder(p.bank_transfer?.name || p.bank_deposit?.name || "");
     setPaypalEmail(p.paypal?.email || "");
-  }, [profile]);
+  }, [pa]);
 
   const handleSave = async () => {
     setSaving(true);
@@ -565,22 +567,15 @@ function PaymentInfoSection({
     if (paypalEmail) {
       payment_accounts.paypal = { email: paypalEmail };
     }
-    const { data, error } = await supabase
-      .from("profiles")
-      .update({ payment_accounts: Object.keys(payment_accounts).length > 0 ? payment_accounts : null })
-      .eq("id", profile.id)
-      .select()
-      .single();
+    const { error } = await savePaymentAccounts(supabase, profile.id, payment_accounts);
     setSaving(false);
     if (error) {
-      setSaveMsg({ type: "err", text: error.message });
+      setSaveMsg({ type: "err", text: error });
       return;
     }
-    if (data) {
-      onSaved(data as Profile);
-      setSaveMsg({ type: "ok", text: "Saved!" });
-      setTimeout(() => setSaveMsg(null), 3000);
-    }
+    setPa(payment_accounts);
+    setSaveMsg({ type: "ok", text: "Saved!" });
+    setTimeout(() => setSaveMsg(null), 3000);
     setEditing(false);
   };
 

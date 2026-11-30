@@ -72,7 +72,7 @@ export async function GET(request: Request) {
     return Response.json(detail);
   }
 
-  let orgQuery = admin.from("organizations").select("id, name, owner_profile_id, created_at").order("name");
+  let orgQuery = admin.from("organizations").select("id, name, owner_profile_id, created_at, client_type").order("name");
   if (allowed) {
     if (allowed.length === 0) return Response.json({ orgs: [], seesAll: caller.seesAll, assignable: [] });
     orgQuery = orgQuery.in("id", allowed);
@@ -124,6 +124,7 @@ export async function GET(request: Request) {
       return {
         id: oid,
         name: o.name as string,
+        clientType: ((o.client_type as string | null) ?? "independent") as "aao" | "independent",
         ownerName: o.owner_profile_id ? nameOf.get(o.owner_profile_id as string) ?? "Unknown" : "—",
         createdAt: o.created_at as string,
         coAdmins: (clientProfiles ?? []).filter((p) => p.organization_id === oid && p.id !== o.owner_profile_id && p.is_active !== false).length,
@@ -139,7 +140,7 @@ export async function GET(request: Request) {
 }
 
 async function orgDetail(admin: ReturnType<typeof serviceClient>, orgId: string) {
-  const { data: org } = await admin.from("organizations").select("id, name, owner_profile_id, created_at").eq("id", orgId).maybeSingle();
+  const { data: org } = await admin.from("organizations").select("id, name, owner_profile_id, created_at, client_type").eq("id", orgId).maybeSingle();
   if (!org) return null;
 
   const [{ data: clients }, { data: members }, { data: tasks }, hours] = await Promise.all([
@@ -182,7 +183,13 @@ async function orgDetail(admin: ReturnType<typeof serviceClient>, orgId: string)
 
   const owner = (clients ?? []).find((c) => c.id === org.owner_profile_id);
   return {
-    org: { id: org.id, name: org.name, createdAt: org.created_at, hoursThisMonthMs: hours[orgId] ?? 0 },
+    org: {
+      id: org.id,
+      name: org.name,
+      createdAt: org.created_at,
+      clientType: ((org.client_type as string | null) ?? "independent") as "aao" | "independent",
+      hoursThisMonthMs: hours[orgId] ?? 0,
+    },
     owner: org.owner_profile_id ? { id: org.owner_profile_id, name: nameOf.get(org.owner_profile_id as string) ?? "Unknown", active: owner?.is_active !== false } : null,
     coAdmins: (clients ?? [])
       .filter((c) => c.id !== org.owner_profile_id)
@@ -249,12 +256,33 @@ export async function PATCH(request: Request) {
 export async function POST(request: Request) {
   const caller = await requireAgencyAdmin();
   if (caller instanceof Response) return caller;
-  const body = (await request.json().catch(() => null)) as { action?: unknown; orgId?: unknown; vaId?: unknown } | null;
+  const body = (await request.json().catch(() => null)) as { action?: unknown; orgId?: unknown; vaId?: unknown; clientType?: unknown } | null;
   const action = body?.action;
   const orgId = typeof body?.orgId === "string" ? body.orgId : "";
   const vaId = typeof body?.vaId === "string" ? body.vaId : "";
+
+  // set_type: correct whether a client is AAO (no payroll access) or
+  // independent — e.g. someone from AAO who signed up without the AAO link.
+  if (action === "set_type") {
+    const clientType = body?.clientType;
+    if (!orgId || (clientType !== "aao" && clientType !== "independent")) {
+      return Response.json({ error: "orgId and clientType (aao | independent) are required" }, { status: 400 });
+    }
+    const admin = serviceClient();
+    const allowed = await visibleOrgIds(admin, caller);
+    if (allowed && !allowed.includes(orgId)) return Response.json({ error: "Not found" }, { status: 404 });
+    const { data: updated, error } = await admin
+      .from("organizations")
+      .update({ client_type: clientType })
+      .eq("id", orgId)
+      .select("id");
+    if (error) return Response.json({ error: error.message }, { status: 500 });
+    if (!updated?.length) return Response.json({ error: "Not found" }, { status: 404 });
+    return Response.json({ success: true, message: clientType === "aao" ? "Marked as an AAO client." : "Marked as an independent client." });
+  }
+
   if (!orgId || !vaId || (action !== "add_va" && action !== "remove_va")) {
-    return Response.json({ error: "action (add_va | remove_va), orgId and vaId are required" }, { status: 400 });
+    return Response.json({ error: "action (add_va | remove_va | set_type), orgId and vaId are required" }, { status: 400 });
   }
 
   const admin = serviceClient();

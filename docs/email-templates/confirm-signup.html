@@ -1,0 +1,49 @@
+<!--
+  MinuteFlow — "Confirm sign up" email.
+  Lives in Supabase: Authentication → Emails → Templates → Confirm sign up.
+  Subject: Confirm your MinuteFlow account
+  This file is the copy we keep in the repo; editing it does NOT change the
+  live email — paste it into Supabase to apply.
+-->
+<div style="margin:0;padding:32px 16px;background:#faf6f0;font-family:Arial,Helvetica,sans-serif;color:#3d2b1f;">
+  <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:480px;margin:0 auto;">
+    <tr>
+      <td style="padding:0 0 16px;text-align:center;font-family:Georgia,'Times New Roman',serif;font-size:22px;font-weight:bold;color:#3d2b1f;">
+        MinuteFlow
+      </td>
+    </tr>
+    <tr>
+      <td style="background:#ffffff;border:1px solid #e8e0d4;border-radius:12px;padding:32px 28px;">
+        <h1 style="margin:0 0 12px;font-family:Georgia,'Times New Roman',serif;font-size:20px;color:#3d2b1f;">
+          Welcome to MinuteFlow
+        </h1>
+        <p style="margin:0 0 24px;font-size:14px;line-height:1.6;color:#3d2b1f;">
+          Thanks for signing up. Please confirm your email address to finish setting up your account.
+        </p>
+        <table role="presentation" cellpadding="0" cellspacing="0" style="margin:0 0 24px;">
+          <tr>
+            <td style="background:#c0704e;border-radius:8px;">
+              <a href="{{ .ConfirmationURL }}" style="display:inline-block;padding:12px 24px;font-size:14px;font-weight:bold;color:#ffffff;text-decoration:none;">
+                Confirm my email
+              </a>
+            </td>
+          </tr>
+        </table>
+        <p style="margin:0 0 8px;font-size:12px;line-height:1.5;color:#9e9080;">
+          If the button doesn't work, copy this link into your browser:
+        </p>
+        <p style="margin:0 0 24px;font-size:12px;line-height:1.5;word-break:break-all;">
+          <a href="{{ .ConfirmationURL }}" style="color:#c0704e;">{{ .ConfirmationURL }}</a>
+        </p>
+        <p style="margin:0;font-size:12px;line-height:1.5;color:#9e9080;">
+          Didn't sign up for MinuteFlow? You can safely ignore this email.
+        </p>
+      </td>
+    </tr>
+    <tr>
+      <td style="padding:16px 0 0;text-align:center;font-size:11px;color:#9e9080;">
+        MinuteFlow · Time tracking for virtual assistants
+      </td>
+    </tr>
+  </table>
+</div>

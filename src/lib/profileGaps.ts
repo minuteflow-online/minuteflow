@@ -58,14 +58,20 @@ export async function findProfileGaps(): Promise<ProfileGap[]> {
 
   const { data } = await supabase
     .from("profiles")
-    .select("id, full_name, username, avatar_url, birthday, address, payment_accounts, telegram_chat_id")
+    .select("id, full_name, username, avatar_url, birthday, address, telegram_chat_id")
     .eq("is_active", true)
     .order("full_name");
+
+  // Payment details live in the private profile_payment_accounts table.
+  const { data: payRows } = await supabase.from("profile_payment_accounts").select("profile_id, payment_accounts");
+  const paymentByProfile = new Map(
+    ((payRows ?? []) as { profile_id: string; payment_accounts: unknown }[]).map((r) => [r.profile_id, r.payment_accounts])
+  );
 
   const gaps: ProfileGap[] = [];
 
   for (const p of data ?? []) {
-    const row = p as unknown as Record<string, unknown>;
+    const row = { ...(p as unknown as Record<string, unknown>), payment_accounts: paymentByProfile.get(p.id as string) ?? null };
     const missing = FIELDS.filter((f) => f.missing(row)).map((f) => ({
       label: f.label,
       why: f.why,

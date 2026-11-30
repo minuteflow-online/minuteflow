@@ -116,6 +116,9 @@ export async function signUpClient(
   const email = (formData.get("email") as string)?.trim().toLowerCase();
   const password = formData.get("password") as string;
   const inviteCode = (formData.get("code") as string | null)?.trim() || null;
+  // Signed up through the AAO link → an AAO client (no payroll access);
+  // otherwise an independent client. An admin can correct it later.
+  const clientType = formData.get("from") === "aao" ? "aao" : "independent";
 
   // A co-admin invite joins an existing org instead of creating one.
   if (inviteCode) {
@@ -129,12 +132,19 @@ export async function signUpClient(
   const supabase = await createClient();
 
   let userId: string | undefined;
+  // Whether Supabase signed them straight in (no email confirmation needed).
+  let signedIn = false;
   try {
     const result = await withTimeout(
       supabase.auth.signUp({
         email,
         password,
-        options: { data: { full_name: fullName } },
+        options: {
+          data: { full_name: fullName },
+          // After "Confirm my email", land on Sign In with a "your email is
+          // confirmed" note instead of a bare page.
+          emailRedirectTo: `${process.env.NEXT_PUBLIC_SITE_URL || "https://minuteflow.click"}/login?confirmed=1`,
+        },
       }),
       12000
     );
@@ -149,6 +159,7 @@ export async function signUpClient(
       return { error: "An account with this email already exists. Sign in instead, or use a different email." };
     }
     userId = result.data.user?.id;
+    signedIn = Boolean(result.data.session);
   } catch {
     return { error: SERVICE_UNAVAILABLE };
   }
@@ -168,7 +179,7 @@ export async function signUpClient(
 
   const { data: org, error: orgError } = await adminClient
     .from("organizations")
-    .insert({ name: orgName, owner_profile_id: userId })
+    .insert({ name: orgName, owner_profile_id: userId, client_type: clientType })
     .select("id")
     .single();
 
@@ -200,7 +211,10 @@ export async function signUpClient(
     return { error: SERVICE_UNAVAILABLE };
   }
 
-  redirect("/dashboard");
+  // Email confirmation is on, so there's no session yet: show "check your
+  // email" instead of dropping them on a bare Sign In page, which read as if
+  // signup had failed. (The email itself never goes in the URL.)
+  redirect(signedIn ? "/client" : "/signup-client?sent=1");
 }
 
 /**

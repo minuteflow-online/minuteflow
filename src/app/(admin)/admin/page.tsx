@@ -77,6 +77,7 @@ import { ADMIN_PERMISSION_BUNDLES, type AdminPermissionBundle } from "@/lib/admi
 import { applyCorrection } from "@/lib/applyCorrection";
 import { hasFinancialAccess, hasAdminPanelAccess, hasAccountsClientsAccess, canGrantRoles } from "@/lib/financialAccess";
 import { shownInFilters } from "@/lib/filterVisibility";
+import { loadAllPaymentAccounts } from "@/lib/paymentAccounts";
 
 // Each of these renders behind its own `activeTab === "..."` check below, so
 // only one is ever visible at a time — but all 15 used to load eagerly on
@@ -794,7 +795,10 @@ export default function AdminPage() {
       supabase.from("organization_settings").select("timezone, org_name").limit(1).single(),
     ]);
 
-    setProfiles((profilesRes.data ?? []) as Profile[]);
+    // Payment details come from the private table (finance-access staff see
+    // everyone's; anyone else only their own) — never from profiles.
+    const paymentByProfile = await loadAllPaymentAccounts(supabase);
+    setProfiles(((profilesRes.data ?? []) as Profile[]).map((p) => ({ ...p, payment_accounts: paymentByProfile.get(p.id) ?? null })));
     setSessions((sessionsRes.data ?? []) as Session[]);
     setLogs((todayLogsRes.data ?? []) as TimeLog[]);
     setAllScreenshots((screenshotsRes.data ?? []) as TaskScreenshot[]);
@@ -4200,6 +4204,7 @@ For when their desktop app is broken — they'll be able to start or resume a ta
                             })()}
                           </div>
                           {/* Payment Accounts */}
+                          {isFullAdmin && (
                           <div className="mt-4 pt-4 border-t border-sand/50">
                             <div className="flex items-center justify-between mb-2">
                               <span className="text-[10px] font-semibold uppercase tracking-wider text-bark">Payment Accounts</span>
@@ -4224,6 +4229,7 @@ For when their desktop app is broken — they'll be able to start or resume a ta
                               <p className="text-[11px] text-bark/40 italic">No payment accounts set. Click Edit to add.</p>
                             )}
                           </div>
+                          )}
                           {/* Assigned accounts, their hour budgets, and the
                               assignments under each. Same component the VA sees
                               read-only in their own portal. */}

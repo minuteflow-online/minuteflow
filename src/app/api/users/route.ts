@@ -347,7 +347,6 @@ export async function PATCH(request: Request) {
     "is_active",
     "can_see_available_tasks",
     "visible_for_collaboration",
-    "payment_accounts",
     "employment_type",
     "requires_extension",
     "extension_popup_shown",
@@ -361,6 +360,22 @@ export async function PATCH(request: Request) {
   for (const field of allowedFields) {
     if (field in updates) {
       profileUpdates[field] = updates[field];
+    }
+  }
+
+  // Payment details are private (profile_payment_accounts): finance-access staff only.
+  if ("payment_accounts" in updates) {
+    if (!authResult.isFinancialAccess) {
+      return Response.json({ error: "Only finance-access admins can change payment details." }, { status: 403 });
+    }
+    const { error: payError } = await adminClient
+      .from("profile_payment_accounts")
+      .upsert(
+        { profile_id: user_id, payment_accounts: updates.payment_accounts ?? {}, updated_at: new Date().toISOString() },
+        { onConflict: "profile_id" }
+      );
+    if (payError) {
+      return Response.json({ error: payError.message }, { status: 400 });
     }
   }
 

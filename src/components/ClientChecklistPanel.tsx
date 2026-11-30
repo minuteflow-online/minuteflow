@@ -83,7 +83,7 @@ export default function ClientChecklistPanel() {
           onKeyDown={(e) => {
             if (e.key === "Enter") void addTask();
           }}
-          placeholder="e.g. Check on Arianne's progress"
+          placeholder="e.g. Review this week's reports"
           className="w-full rounded-lg border border-sand px-2 py-1.5 text-xs text-espresso outline-none bg-white"
         />
         <button
