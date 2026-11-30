@@ -116,6 +116,9 @@ export async function signUpClient(
   const email = (formData.get("email") as string)?.trim().toLowerCase();
   const password = formData.get("password") as string;
   const inviteCode = (formData.get("code") as string | null)?.trim() || null;
+  // Signed up through the AAO link → an AAO client (no payroll access);
+  // otherwise an independent client. An admin can correct it later.
+  const clientType = formData.get("from") === "aao" ? "aao" : "independent";
 
   // A co-admin invite joins an existing org instead of creating one.
   if (inviteCode) {
@@ -168,7 +171,7 @@ export async function signUpClient(
 
   const { data: org, error: orgError } = await adminClient
     .from("organizations")
-    .insert({ name: orgName, owner_profile_id: userId })
+    .insert({ name: orgName, owner_profile_id: userId, client_type: clientType })
     .select("id")
     .single();
 

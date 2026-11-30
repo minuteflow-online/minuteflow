@@ -3,9 +3,11 @@
 import { useCallback, useEffect, useState } from "react";
 import { formatDuration } from "@/lib/utils";
 
+type ClientType = "aao" | "independent";
 type OrgRow = {
   id: string;
   name: string;
+  clientType: ClientType;
   ownerName: string;
   createdAt: string;
   coAdmins: number;
@@ -15,7 +17,7 @@ type OrgRow = {
   assignedAdmins: { id: string; name: string }[];
 };
 type Detail = {
-  org: { id: string; name: string; createdAt: string; hoursThisMonthMs: number };
+  org: { id: string; name: string; createdAt: string; clientType: ClientType; hoursThisMonthMs: number };
   owner: { id: string; name: string; active: boolean } | null;
   coAdmins: { id: string; name: string; active: boolean }[];
   vas: { id: string; name: string; status: string; orgRole: string; since: string; hoursThisMonthMs: number }[];
@@ -36,6 +38,15 @@ const STATUS_BADGE: Record<string, string> = {
   paid: "bg-purple-50 text-purple-600 border-purple-200",
   cancelled: "bg-red-50 text-red-500 border-red-200",
 };
+
+/** AAO = came through AAO (no payroll access); Independent = signed up on their own. */
+function TypeBadge({ type }: { type: ClientType }) {
+  return type === "aao" ? (
+    <span className={`${BADGE} bg-sage-soft text-sage border-sage/20`}>AAO</span>
+  ) : (
+    <span className={`${BADGE} bg-stone/10 text-stone border-stone/20`}>Independent</span>
+  );
+}
 
 function hours(ms: number): string {
   return ms > 0 ? formatDuration(ms) : "0h";
@@ -98,11 +109,14 @@ export default function AdminClientAccountsTab() {
   return (
     <div className="space-y-3">
       {error && <div className="rounded-lg border border-red-200 bg-red-50 px-4 py-2 text-xs text-red-600">{error}</div>}
-      <p className="text-[12px] text-stone">
-        {seesAll
-          ? "Every client company using MinuteFlow. Assign admins to a client so they can see it too."
-          : "The client companies you're assigned to."}
-      </p>
+      <div className="flex items-start justify-between gap-3">
+        <p className="text-[12px] text-stone">
+          {seesAll
+            ? "Every client company using MinuteFlow. Assign admins to a client so they can see it too."
+            : "The client companies you're assigned to."}
+        </p>
+        <CopyAaoLink />
+      </div>
       {orgs.length === 0 ? (
         <div className="rounded-xl border border-sand bg-white p-6 text-center text-xs text-stone">
           {seesAll ? "No client accounts yet." : "You're not assigned to any client yet."}
@@ -117,7 +131,10 @@ export default function AdminClientAccountsTab() {
               className="w-full text-left flex flex-col gap-1.5 py-2.5 px-3 rounded-lg border border-sand bg-white hover:bg-cream transition-colors"
             >
               <div className="flex items-start justify-between gap-2">
-                <span className="text-[13px] font-semibold text-espresso leading-tight">{o.name}</span>
+                <span className="flex items-center gap-2 text-[13px] font-semibold text-espresso leading-tight">
+                  {o.name}
+                  <TypeBadge type={o.clientType} />
+                </span>
                 <span className="text-[11px] font-semibold text-walnut">{hours(o.hoursThisMonthMs)} this month</span>
               </div>
               <div className="text-[11px] text-stone/80">
@@ -232,6 +249,7 @@ function ClientOrgDetail({
           ← All clients
         </button>
         <h3 className="text-sm font-bold text-espresso">{detail.org.name}</h3>
+        <TypeBadge type={detail.org.clientType} />
         <span className="text-[11px] text-stone">{hours(detail.org.hoursThisMonthMs)} this month</span>
       </div>
 
@@ -240,6 +258,25 @@ function ClientOrgDetail({
           {message.text}
         </div>
       )}
+
+      {/* Client type */}
+      <div className="rounded-xl border border-sand bg-white p-4 space-y-3">
+        <h3 className="text-xs font-bold text-espresso uppercase tracking-wide">Client type</h3>
+        <p className="text-[11px] text-stone">
+          AAO clients came through AAO — we pay their VAs, so they never get payroll access. Independent clients signed up on their own.
+        </p>
+        <div className="flex items-center gap-2">
+          <select
+            value={detail.org.clientType}
+            disabled={busy === "type"}
+            onChange={(e) => act("type", "POST", { action: "set_type", orgId, clientType: e.target.value })}
+            className="rounded-lg border border-sand px-2 py-1 text-[11px] text-espresso outline-none bg-white"
+          >
+            <option value="aao">AAO</option>
+            <option value="independent">Independent</option>
+          </select>
+        </div>
+      </div>
 
       {/* People who run it */}
       <div className="rounded-xl border border-sand bg-white p-4 space-y-3">
@@ -407,5 +444,29 @@ function ClientOrgDetail({
         )}
       </div>
     </div>
+  );
+}
+
+/** The AAO signup link: whoever signs up through it creates their own
+ *  organization, recorded as an AAO client. */
+function CopyAaoLink() {
+  const [copied, setCopied] = useState(false);
+  return (
+    <button
+      type="button"
+      onClick={async () => {
+        const link = `${window.location.origin}/signup-client?from=aao`;
+        try {
+          await navigator.clipboard.writeText(link);
+          setCopied(true);
+          setTimeout(() => setCopied(false), 2000);
+        } catch {
+          window.prompt("Copy the AAO signup link:", link);
+        }
+      }}
+      className="shrink-0 inline-flex items-center gap-1.5 rounded-lg border border-sand px-3 py-1.5 text-[12px] font-medium text-bark transition-all hover:border-terracotta hover:text-terracotta cursor-pointer"
+    >
+      {copied ? "Copied!" : "Copy AAO signup link"}
+    </button>
   );
 }
