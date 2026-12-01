@@ -121,6 +121,10 @@ export interface Profile {
   /* Cannot clock in or start a timer. Output Based members are blocked by
      their position without needing the flag — see lib/clockInAccess.ts. */
   clock_in_disabled: boolean;
+  /* Test accounts: left out of people filter dropdowns ("All VAs" and the
+     like) — see lib/filterVisibility.ts. Nothing else about the account
+     changes. */
+  hidden_from_filters: boolean;
   // Daily/monthly budget. Time-based VAs (position/pay_rate_type != per_task)
   // are tracked in hours: shift_hours is the direct daily value, or
   // shift_start/shift_end give a time range whose span is used when

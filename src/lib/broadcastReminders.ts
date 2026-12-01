@@ -50,7 +50,10 @@ export async function remindPendingBroadcast(
   const [{ data: recipientRows }, { data: reads }, { data: members }] = await Promise.all([
     admin.from("broadcast_recipients").select("recipient_type, recipient_value").eq("broadcast_id", broadcast.id),
     admin.from("broadcast_reads").select("user_id").eq("broadcast_id", broadcast.id).eq("confirmed", true),
-    admin.from("profiles").select(RECIPIENT_PROFILE_COLUMNS).eq("is_active", true),
+    // Test accounts (ticked "Hide from filter lists") are never nagged: they
+    // can't acknowledge anything, so every reminder only posted a "not on
+    // Telegram, nothing sent" line to the ops chat for each one.
+    admin.from("profiles").select(`${RECIPIENT_PROFILE_COLUMNS}, hidden_from_filters`).eq("is_active", true).eq("hidden_from_filters", false),
   ]);
 
   const rows = audienceRows(

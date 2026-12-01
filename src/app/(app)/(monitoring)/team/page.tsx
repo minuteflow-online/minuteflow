@@ -22,6 +22,7 @@ import {
 import { hasFinancialAccess } from "@/lib/financialAccess";
 import RevisionBadge from "@/components/RevisionBadge";
 import { useRevisionByLogId } from "@/hooks/useRevisionByLogId";
+import { shownInFilters } from "@/lib/filterVisibility";
 
 /* ── Types ────────────────────────────────────────────────── */
 
@@ -969,7 +970,7 @@ export default function TeamPage() {
             className="ml-2 rounded-full border border-sand px-3 py-1.5 text-[12px] font-semibold text-espresso bg-white outline-none cursor-pointer hover:bg-parchment transition-colors"
           >
             <option value="all">All Members</option>
-            {members.map((m) => (
+            {members.filter((m) => shownInFilters(m.profile)).map((m) => (
               <option key={m.profile.id} value={m.profile.id}>
                 {m.profile.full_name}
               </option>

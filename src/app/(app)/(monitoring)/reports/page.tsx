@@ -21,6 +21,7 @@ import { ProgressBar } from "@/components/VAPerformanceMetrics";
 import { isLate } from "@/lib/onTime";
 import { shiftHoursFromProfile, workDaysFromProfile } from "@/lib/budget";
 import { isBreakLike } from "@/lib/awayCategories";
+import { shownInFilters } from "@/lib/filterVisibility";
 
 /* ── Types ────────────────────────────────────────────────── */
 
@@ -1256,7 +1257,7 @@ export default function ReportsPage() {
             >
               <option value="all">All Team</option>
               {profiles
-                .filter((p) => p.is_active !== false)
+                .filter((p) => p.is_active !== false && shownInFilters(p))
                 .sort((a, b) => (a.full_name || "").localeCompare(b.full_name || ""))
                 .map((p) => (
                   <option key={p.id} value={p.id}>

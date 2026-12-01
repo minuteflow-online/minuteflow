@@ -16,6 +16,7 @@ import CSVUploadModal from "@/components/CSVUploadModal";
 import TimeLogColumnFilter from "@/components/TimeLogColumnFilter";
 import RevisionBadge from "@/components/RevisionBadge";
 import { useRevisionByLogId } from "@/hooks/useRevisionByLogId";
+import { shownInFilters } from "@/lib/filterVisibility";
 import {
   formatDuration,
   formatDurationShort,
@@ -1046,7 +1047,7 @@ export default function TimeLogPage() {
               className="rounded-lg border border-sand bg-white px-3 py-2 text-[13px] text-espresso outline-none transition-colors focus:border-terracotta"
             >
               <option value="">All VAs</option>
-              {profiles.filter((p) => p.is_active !== false).map((p) => (
+              {profiles.filter((p) => p.is_active !== false && shownInFilters(p)).map((p) => (
                 <option key={p.id} value={p.id}>
                   {p.full_name}
                 </option>
