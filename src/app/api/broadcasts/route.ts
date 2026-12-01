@@ -317,6 +317,10 @@ async function sendBroadcastTelegram(
   for (const p of (profiles || []).filter((p) => isNewAudience(recipientRows, p, broadcast.created_by, skipRows))) {
     await notifyVaPrivately({
       chatId: p.telegram_chat_id,
+      userId: p.id,
+      // A new broadcast reached people on a break before this too (no userId
+      // meant no break check), so that stays.
+      evenOnBreak: true,
       vaName: p.full_name || p.username || "there",
       topic: "Broadcast",
       message,

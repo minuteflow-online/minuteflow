@@ -54,17 +54,49 @@ async function isOffDuty(userId: string): Promise<boolean> {
   }
 }
 
+/**
+ * True for someone who should hear nothing at all: an inactive member, or a
+ * test account (ticked "Hide from filter lists" on the admin Users panel).
+ * Neither gets a message, and Toni gets no log line about them — the "not on
+ * Telegram, nothing sent" line for a test account was pure noise.
+ *
+ * Errs towards sending, like isOffDuty: an unreadable profile is treated as
+ * an active real person.
+ */
+async function isSilenced(userId: string): Promise<boolean> {
+  try {
+    const supabase = createClient(
+      process.env.NEXT_PUBLIC_SUPABASE_URL!,
+      process.env.SUPABASE_SERVICE_ROLE_KEY!,
+      { auth: { autoRefreshToken: false, persistSession: false } }
+    );
+    const { data } = await supabase
+      .from("profiles")
+      .select("is_active, hidden_from_filters")
+      .eq("id", userId)
+      .single();
+    if (!data) return false;
+    return data.is_active === false || data.hidden_from_filters === true;
+  } catch {
+    return false;
+  }
+}
+
 export async function notifyVaPrivately(opts: {
   chatId: number | string | null | undefined;
   vaName: string;
   topic: string;
   message: string;
-  /** Enables the break check. Without it the message always goes out. */
+  /** Who this is for. Enables the inactive/test-account check and the break check. */
   userId?: string;
+  /** Send even during a break or personal time (broadcasts — Toni's call). */
+  evenOnBreak?: boolean;
 }): Promise<{ delivered: boolean; held?: boolean }> {
-  const { chatId, vaName, topic, message, userId } = opts;
+  const { chatId, vaName, topic, message, userId, evenOnBreak } = opts;
 
-  const offDuty = userId ? await isOffDuty(userId) : false;
+  if (userId && (await isSilenced(userId))) return { delivered: false };
+
+  const offDuty = userId && !evenOnBreak ? await isOffDuty(userId) : false;
 
   let delivered = false;
   if (chatId && !offDuty) {

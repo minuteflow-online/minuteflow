@@ -53,8 +53,8 @@ export async function notifyOne(
       chatId: p?.telegram_chat_id,
       vaName: p?.full_name || p?.username || "there",
       topic: opts.topic,
-      // Without userId notifyVaPrivately skips its break check and always sends.
-      userId: opts.evenOnBreak ? undefined : opts.targetUserId,
+      userId: opts.targetUserId,
+      evenOnBreak: opts.evenOnBreak,
       message: opts.telegram,
     });
   } catch { /* ignore */ }
