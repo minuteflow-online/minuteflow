@@ -399,7 +399,11 @@ export async function buildMeetingReminder(
     .from("assigned_tasks")
     .select("task_name, due_time, status, updated_at, assigned_task_assignees(status)")
     .eq("due_date", date)
-    .ilike("task_name", "%meeting%")
+    // The team meeting only. Matching any "meeting" announced a 1-on-1 to the
+    // whole team with @everyone — a meeting that was never the team's. Ari's
+    // recurring task is named "Team meeting"; 1-on-1s, client calls and other
+    // meetings stay in their owners' own task reminders.
+    .ilike("task_name", "%team meeting%")
     // Agency tasks only. A client org's own "Team meeting" is theirs — staff
     // task lists never show it, so announcing it to our team sent a reminder
     // for a meeting nobody here could find.
