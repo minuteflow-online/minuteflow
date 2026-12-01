@@ -917,8 +917,13 @@ ${esc(snippet)}` : ""}`,
         `<a href="${links.approve}">✅ Approve</a>  •  <a href="${links.revision}">🔁 Needs revision</a>`
       );
     }
-    // Straight to this task's submission thread, not the admin landing page.
-    lines.push("", `Open submission: https://minuteflow.click/productivity/assignment?task=${id}`);
+    // Straight to this submission itself — the same link its "Copy link" pill
+    // gives, which lands on the Submissions page scrolled to this entry —
+    // rather than the task editor, which made the reviewer find it again.
+    lines.push(
+      "",
+      `Open submission: https://minuteflow.click/productivity/submissions?taskId=${id}&submission=${submission.id}`
+    );
 
     const sent = await sendTelegram("submissions", lines.join("\n"));
 
