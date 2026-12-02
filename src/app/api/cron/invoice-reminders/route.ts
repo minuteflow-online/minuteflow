@@ -31,7 +31,7 @@ export async function GET(request: NextRequest) {
   // Only invoices the client has actually been sent and still owes on. This
   // used to exclude just paid/cancelled/trash, so a freshly generated draft or
   // ready_to_send invoice got a "Gentle Reminder" before it was ever sent.
-  const { data: invoices, error } = await serviceClient
+  const { data: openInvoices, error } = await serviceClient
     .from("invoices")
     .select("*")
     .eq("reminder_enabled", true)
@@ -43,7 +43,9 @@ export async function GET(request: NextRequest) {
     return Response.json({ error: error.message }, { status: 500 });
   }
 
-  if (!invoices || invoices.length === 0) {
+  const invoices = (openInvoices ?? []).filter(notCarried);
+
+  if (invoices.length === 0) {
     return Response.json({ sent: 0, message: "No invoices eligible for reminders" });
   }
 
@@ -122,7 +124,7 @@ export async function GET(request: NextRequest) {
 
   const { data: splitInvoices } = await serviceClient
     .from("invoices")
-    .select("id, invoice_number, to_name, to_email, from_name, from_email, total, amount_paid, currency, share_token, payment_schedule")
+    .select("*")
     .not("payment_schedule", "is", null)
     .in("status", REMINDABLE_STATUSES)
     .not("to_email", "is", null);
@@ -130,7 +132,7 @@ export async function GET(request: NextRequest) {
   let splitSent = 0;
   let splitFailed = 0;
 
-  for (const invoice of splitInvoices ?? []) {
+  for (const invoice of (splitInvoices ?? []).filter(notCarried)) {
     const schedule = invoice.payment_schedule as PaymentScheduleItem[];
     if (!schedule?.length) continue;
 
@@ -243,6 +245,17 @@ interface LineItemRow {
 }
 
 /* ── Helpers ──────────────────────────────────────────────── */
+
+/**
+ * An invoice whose balance was rolled into a later invoice is owed there, not
+ * here, so it must not be reminded. Its status stays "sent"/"overdue", so the
+ * status filter alone lets it through. Filtered in JS rather than in the query
+ * because carried_into_invoice_id may not exist on every environment (same
+ * fallback as fetchCarryCandidates); with no column, nothing is skipped.
+ */
+function notCarried(invoice: { carried_into_invoice_id?: number | null }): boolean {
+  return invoice.carried_into_invoice_id == null;
+}
 
 function formatCurrency(amount: number, currency = "USD") {
   return new Intl.NumberFormat("en-US", {
