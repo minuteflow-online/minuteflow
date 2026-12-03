@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { createClient } from "@supabase/supabase-js";
 import { isValidWorkShareToken } from "@/lib/workShareLink";
-import SharedWorkView, { type SharedProject, type SharedSubtask } from "@/components/SharedWorkView";
+import SharedWorkView, { type SharedPerson, type SharedProject, type SharedSubtask } from "@/components/SharedWorkView";
 
 export const dynamic = "force-dynamic";
 
@@ -13,8 +13,9 @@ export const metadata: Metadata = {
 
 // Read-only external view of every Objective/Operation and its subtasks.
 // Deliberately selects only what's safe to show outside the app: names,
-// statuses, dates, accounts, project tags and assignee names — no rates,
-// instructions, notes or links.
+// client detail (the title the in-app checklist shows), statuses, dates,
+// accounts, project tags and assignee names/photos — no rates, instructions,
+// internal notes or links.
 type AssignedRow = {
   id: number;
   task_name: string;
@@ -22,7 +23,10 @@ type AssignedRow = {
   account: string | null;
   project: string | null;
   project_id: string;
+  task_detail: string | null;
+  start_date: string | null;
   due_date: string | null;
+  recurring_template_id: string | null;
   fixed_pay_task_id: number | null;
   assigned_task_assignees: Array<{ va_id: string; status: string | null }> | null;
 };
@@ -34,6 +38,8 @@ type FixedPayRow = {
   account: string | null;
   project: string | null;
   project_id: string;
+  task_detail: string | null;
+  start_date: string | null;
   due_date: string | null;
   assigned_to: string | null;
   claimed_by: string | null;
@@ -90,7 +96,7 @@ export default async function SharedWorkPage({
     fetchAll<AssignedRow>((from, to) =>
       supabase
         .from("assigned_tasks")
-        .select("id, task_name, status, account, project, project_id, due_date, fixed_pay_task_id, assigned_task_assignees(va_id, status)")
+        .select("id, task_name, task_detail, status, account, project, project_id, start_date, due_date, recurring_template_id, fixed_pay_task_id, assigned_task_assignees(va_id, status)")
         .not("project_id", "is", null)
         .is("archived_at", null)
         .is("deleted_at", null)
@@ -100,7 +106,7 @@ export default async function SharedWorkPage({
     fetchAll<FixedPayRow>((from, to) =>
       supabase
         .from("fixed_pay_tasks")
-        .select("id, task_name, status, account, project, project_id, due_date, assigned_to, claimed_by")
+        .select("id, task_name, task_detail, status, account, project, project_id, start_date, due_date, assigned_to, claimed_by")
         .not("project_id", "is", null)
         .eq("is_active", true)
         .is("archived_at", null)
@@ -117,11 +123,14 @@ export default async function SharedWorkPage({
     return {
       key: `a${t.id}`,
       name: t.task_name,
+      detail: t.task_detail,
       status: effectiveStatus(t.status, assignees),
       account: t.account,
       project: t.project,
       projectId: t.project_id,
+      startDate: t.start_date,
       dueDate: t.due_date,
+      recurring: Boolean(t.recurring_template_id),
       vaIds: assignees.map((a) => a.va_id),
     };
   });
@@ -136,20 +145,23 @@ export default async function SharedWorkPage({
     subtasks.push({
       key: `f${t.id}`,
       name: t.task_name,
+      detail: t.task_detail,
       status: t.status,
       account: t.account,
       project: t.project,
       projectId: t.project_id,
+      startDate: t.start_date,
       dueDate: t.due_date,
+      recurring: false,
       vaIds: va ? [va] : [],
     });
   }
 
   const vaIds = [...new Set(subtasks.flatMap((s) => s.vaIds))];
-  const people: Record<string, string> = {};
+  const people: Record<string, SharedPerson> = {};
   for (let i = 0; i < vaIds.length; i += 200) {
-    const { data } = await supabase.from("profiles").select("id, full_name, username").in("id", vaIds.slice(i, i + 200));
-    for (const p of data ?? []) people[p.id] = p.full_name || p.username || "Unknown";
+    const { data } = await supabase.from("profiles").select("id, full_name, username, avatar_url").in("id", vaIds.slice(i, i + 200));
+    for (const p of data ?? []) people[p.id] = { name: p.full_name || p.username || "Unknown", avatar: p.avatar_url ?? null };
   }
 
   const sp = await searchParams;

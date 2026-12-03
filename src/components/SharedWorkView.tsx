@@ -1,7 +1,13 @@
 "use client";
 
-import React, { useEffect, useMemo, useState } from "react";
-import { PROJECT_STATUS_BY_VALUE } from "@/lib/projectStatus";
+import { useEffect, useMemo, useState } from "react";
+import { BOARD_COLUMNS, COLUMN_ACCENT_TEXT, columnForStatus } from "@/lib/subtaskStatusColumns";
+
+// Read-only external copy of the in-app Subtask Checklist (VAProjectsTab +
+// ObjectiveOverview + SubtaskBoardView): same Checklist / List View / Board
+// View toggle, status chips, member dropdown, title colours and board
+// columns — with every edit control left out. Class strings are lifted from
+// those files; keep them in step if the in-app look changes.
 
 export interface SharedProject {
   id: string;
@@ -19,28 +25,35 @@ export interface SharedProject {
 export interface SharedSubtask {
   key: string;
   name: string;
+  /** Client detail — the in-app checklist's title, falling back to name. */
+  detail: string | null;
   status: string;
   account: string | null;
   project: string | null;
   projectId: string;
+  startDate: string | null;
   dueDate: string | null;
+  recurring: boolean;
   vaIds: string[];
+}
+
+export interface SharedPerson {
+  name: string;
+  avatar: string | null;
 }
 
 interface Props {
   projects: SharedProject[];
   subtasks: SharedSubtask[];
-  /** va_id → display name */
-  people: Record<string, string>;
+  people: Record<string, SharedPerson>;
   initialFilters: Record<string, string>;
 }
 
-// Same badge classes as VAProjectsTab's STATUS_CLASSES.
+// ── Same values as VAProjectsTab / ObjectiveOverview ──
 const STATUS_CLASSES: Record<string, string> = {
   on_queue: "bg-stone/10 text-stone border-stone/20",
   pending: "bg-stone/10 text-stone border-stone/20",
   unassigned: "bg-stone/10 text-stone border-stone/20",
-  open: "bg-stone/10 text-stone border-stone/20",
   in_progress: "bg-amber-50 text-amber-500 border-amber-200",
   submitted: "bg-sky-50 text-sky-600 border-sky-200",
   reviewing: "bg-violet-50 text-violet-600 border-violet-200",
@@ -50,38 +63,97 @@ const STATUS_CLASSES: Record<string, string> = {
   paid: "bg-purple-50 text-purple-600 border-purple-200",
   cancelled: "bg-red-50 text-red-500 border-red-200",
 };
-const DONE_STATUSES = new Set(["approved", "completed", "paid"]);
+const DONE = new Set(["completed", "approved", "paid"]);
+const TICKED = new Set(["completed", "paid"]);
+const NOT_STARTED = new Set(["pending", "unassigned", "on_queue"]);
 
-const FILTER_KEYS = ["type", "obj", "account", "project", "va", "status", "q", "view", "archived"] as const;
-type FilterKey = (typeof FILTER_KEYS)[number];
-type Filters = Record<FilterKey, string>;
+type SubFilter = "pending" | "in_progress" | "submitted" | "revision" | "approved" | "completed" | "past_due" | "delayed_start" | "unclaimed";
+const SUB_FILTERS: { key: SubFilter; label: string }[] = [
+  { key: "pending", label: "Pending" },
+  { key: "in_progress", label: "In Progress" },
+  { key: "submitted", label: "Submitted" },
+  { key: "revision", label: "Revision" },
+  { key: "approved", label: "Approved" },
+  { key: "completed", label: "Completed" },
+  { key: "past_due", label: "Past Due" },
+  { key: "delayed_start", label: "Delayed Start" },
+  { key: "unclaimed", label: "Unclaimed" },
+];
+const SUB_FILTER_KEYS = new Set<string>(SUB_FILTERS.map((f) => f.key));
 
-function label(status: string): string {
-  return status.replace(/_/g, " ").replace(/\b\w/g, (c) => c.toUpperCase());
+function matchesSubFilter(t: SharedSubtask, f: SubFilter, today: string): boolean {
+  const s = t.status;
+  switch (f) {
+    // Covers on queue / unassigned too — the not-yet-started statuses.
+    case "pending": return NOT_STARTED.has(s);
+    case "in_progress": return s === "in_progress";
+    case "submitted": return s === "submitted";
+    case "revision": return s === "revision_needed" || s === "reviewing";
+    case "approved": return s === "approved";
+    case "completed": return s === "completed";
+    case "past_due": return Boolean(t.dueDate) && t.dueDate! < today && !DONE.has(s);
+    case "delayed_start": return Boolean(t.startDate) && t.startDate! < today && NOT_STARTED.has(s);
+    case "unclaimed": return t.vaIds.length === 0;
+  }
 }
 
-function fmtDate(d: string | null): string {
-  if (!d) return "";
-  const date = new Date(`${d.slice(0, 10)}T12:00:00Z`);
-  return Number.isNaN(date.getTime()) ? d : date.toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric", timeZone: "UTC" });
+function titleColor(t: SharedSubtask, today: string): string {
+  const s = t.status;
+  if (s === "completed" || s === "paid" || s === "approved") return "text-sage";
+  if (t.dueDate && t.dueDate < today && !DONE.has(s)) return "text-terracotta";
+  if (t.startDate && t.startDate < today && NOT_STARTED.has(s)) return "text-clay-rose";
+  if (s === "in_progress" || s === "submitted" || s === "reviewing") return "text-amber";
+  if (NOT_STARTED.has(s)) return "text-stone";
+  return "text-espresso";
+}
+
+const easternToday = () => new Date().toLocaleDateString("en-CA", { timeZone: "America/New_York" });
+
+function formatDate(iso: string | null | undefined): string {
+  if (!iso) return "—";
+  const [y, m, d] = iso.slice(0, 10).split("-").map(Number);
+  const date = new Date(y, m - 1, d);
+  return Number.isNaN(date.getTime()) ? iso : date.toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" });
+}
+
+function initialsOf(name: string) {
+  return name.split(/\s+/).map((w) => w[0]).filter(Boolean).slice(0, 2).join("").toUpperCase();
+}
+
+function Avatar({ person }: { person: SharedPerson }) {
+  return person.avatar ? (
+    // eslint-disable-next-line @next/next/no-img-element
+    <img src={person.avatar} alt={person.name} title={person.name} className="h-5 w-5 rounded-full object-cover border border-white" />
+  ) : (
+    <span title={person.name} className="h-5 w-5 rounded-full bg-slate-blue-soft text-slate-blue text-[9px] font-bold flex items-center justify-center border border-white">
+      {initialsOf(person.name)}
+    </span>
+  );
 }
 
 function StatusBadge({ status }: { status: string }) {
   return (
     <span className={`shrink-0 text-[10px] font-semibold px-2 py-[2px] rounded-full border ${STATUS_CLASSES[status] ?? "bg-stone/10 text-stone border-stone/20"}`}>
-      {label(status)}
+      {status.replace(/_/g, " ")}
     </span>
   );
 }
 
-function ProjectStatusBadge({ status }: { status: string }) {
-  const s = PROJECT_STATUS_BY_VALUE.get(status);
+function RecurringIcon() {
   return (
-    <span className={`shrink-0 text-[10px] font-semibold px-2 py-[2px] rounded-full border ${s?.cls ?? "bg-stone/10 text-stone border-stone/20"}`}>
-      {s?.label ?? label(status)}
+    <span title="Recurring" className="shrink-0 text-slate-blue" aria-label="Recurring">
+      <svg className="h-3 w-3" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
+        <path d="M17 2l4 4-4 4" /><path d="M3 11v-1a4 4 0 0 1 4-4h14" />
+        <path d="M7 22l-4-4 4-4" /><path d="M21 13v1a4 4 0 0 1-4 4H3" />
+      </svg>
     </span>
   );
 }
+
+const FILTER_KEYS = ["type", "obj", "account", "project", "q", "archived", "va", "st", "view"] as const;
+type FilterKey = (typeof FILTER_KEYS)[number];
+type Filters = Record<FilterKey, string>;
+type View = "checklist" | "list" | "board";
 
 export default function SharedWorkView({ projects, subtasks, people, initialFilters }: Props) {
   const [filters, setFilters] = useState<Filters>(() => {
@@ -89,6 +161,8 @@ export default function SharedWorkView({ projects, subtasks, people, initialFilt
     for (const k of FILTER_KEYS) f[k] = initialFilters[k] ?? "";
     return f;
   });
+  const [collapsed, setCollapsed] = useState<Set<string>>(new Set());
+  const today = easternToday();
 
   // Keep the URL in step with the filters, so a filtered view can be
   // bookmarked or passed on as-is.
@@ -102,20 +176,21 @@ export default function SharedWorkView({ projects, subtasks, people, initialFilt
   }, [filters]);
 
   const set = (k: FilterKey, v: string) => setFilters((prev) => ({ ...prev, [k]: v }));
-  const anyFilter = FILTER_KEYS.some((k) => k !== "view" && filters[k]);
+  const view: View = filters.view === "list" || filters.view === "board" ? filters.view : "checklist";
+  const subFilters = useMemo(
+    () => new Set(filters.st.split(",").filter((s): s is SubFilter => SUB_FILTER_KEYS.has(s))),
+    [filters.st]
+  );
+  const toggleSubFilter = (key: SubFilter) => {
+    const next = new Set(subFilters);
+    if (next.has(key)) next.delete(key);
+    else next.add(key);
+    set("st", [...next].join(","));
+  };
+  const scopeFilterOn = Boolean(filters.type || filters.obj || filters.account || filters.project || filters.q || filters.archived);
 
   const byId = useMemo(() => new Map(projects.map((p) => [p.id, p])), [projects]);
-
-  const childrenOf = useMemo(() => {
-    const map = new Map<string, SharedProject[]>();
-    for (const p of projects) {
-      if (!p.parent_project_id || !byId.has(p.parent_project_id)) continue;
-      const list = map.get(p.parent_project_id) ?? [];
-      list.push(p);
-      map.set(p.parent_project_id, list);
-    }
-    return map;
-  }, [projects, byId]);
+  const projectOrder = useMemo(() => new Map(projects.map((p, i) => [p.id, i])), [projects]);
 
   // A sub-objective with no account of its own belongs to its parent's.
   const effAccount = useMemo(() => {
@@ -152,281 +227,326 @@ export default function SharedWorkView({ projects, subtasks, people, initialFilt
     () => [...new Set(subtasks.map((t) => t.project).filter((p): p is string => Boolean(p)))].sort((a, b) => a.localeCompare(b)),
     [subtasks]
   );
-  const vaOptions = useMemo(() => Object.entries(people).sort((a, b) => a[1].localeCompare(b[1])), [people]);
-  const statusOptions = useMemo(() => [...new Set(subtasks.map((t) => t.status))].sort(), [subtasks]);
   const sortedProjects = useMemo(() => [...projects].sort((a, b) => a.name.localeCompare(b.name)), [projects]);
 
-  // ── Which objectives/operations are in scope ──
+  // Objectives/operations in scope.
   const included = useMemo(() => {
-    const set = new Set<string>();
+    const ids = new Set<string>();
     for (const p of projects) {
       if (filters.type && p.kind !== filters.type) continue;
       if (!filters.archived && (!p.is_active || p.status === "archived")) continue;
       if (filters.obj && !isDescendantOf(p.id, filters.obj)) continue;
-      set.add(p.id);
+      ids.add(p.id);
     }
-    return set;
+    return ids;
   }, [projects, filters.type, filters.archived, filters.obj, isDescendantOf]);
 
-  const subtaskFiltersActive = Boolean(filters.va || filters.project || filters.status || filters.q);
-
-  const filteredSubtasks = useMemo(() => {
+  // Everything except the status chips and member — the member dropdown
+  // offers whoever is on these subtasks.
+  const scoped = useMemo(() => {
     const q = filters.q.trim().toLowerCase();
     return subtasks.filter((t) => {
       if (!included.has(t.projectId)) return false;
       if (filters.account && (t.account || effAccount(t.projectId)) !== filters.account) return false;
       if (filters.project && t.project !== filters.project) return false;
-      if (filters.va && !t.vaIds.includes(filters.va)) return false;
-      if (filters.status && t.status !== filters.status) return false;
-      if (q && !t.name.toLowerCase().includes(q)) return false;
+      if (q && !`${t.name} ${t.detail ?? ""}`.toLowerCase().includes(q)) return false;
       return true;
     });
-  }, [subtasks, included, filters.account, filters.project, filters.va, filters.status, filters.q, effAccount]);
+  }, [subtasks, included, filters.account, filters.project, filters.q, effAccount]);
 
-  const subtasksByProject = useMemo(() => {
+  const memberOptions = useMemo(() => {
+    const ids = new Set(scoped.flatMap((t) => t.vaIds));
+    return [...ids].filter((id) => people[id]).map((id) => [id, people[id].name] as const).sort((a, b) => a[1].localeCompare(b[1]));
+  }, [scoped, people]);
+
+  const shown = useMemo(
+    () =>
+      scoped.filter((t) => {
+        if (filters.va && !t.vaIds.includes(filters.va)) return false;
+        if (subFilters.size > 0 && ![...subFilters].some((f) => matchesSubFilter(t, f, today))) return false;
+        return true;
+      }),
+    [scoped, filters.va, subFilters, today]
+  );
+
+  // Checklist groups — one per objective/sub-objective/operation, in the
+  // same order the app lists them.
+  const groups = useMemo(() => {
     const map = new Map<string, SharedSubtask[]>();
-    for (const t of filteredSubtasks) {
+    for (const t of shown) {
       const list = map.get(t.projectId) ?? [];
       list.push(t);
       map.set(t.projectId, list);
     }
-    return map;
-  }, [filteredSubtasks]);
+    return [...map.entries()].sort((a, b) => (projectOrder.get(a[0]) ?? 0) - (projectOrder.get(b[0]) ?? 0));
+  }, [shown, projectOrder]);
 
-  // A node shows when it has matching subtasks somewhere in its branch, or —
-  // while no subtask-level filter is on — when it matches the account filter
-  // itself (so empty objectives still list).
-  const visible = useMemo(() => {
-    const memo = new Map<string, boolean>();
-    const check = (id: string, depth = 0): boolean => {
-      if (memo.has(id)) return memo.get(id)!;
-      let v = false;
-      if (included.has(id)) {
-        if ((subtasksByProject.get(id)?.length ?? 0) > 0) v = true;
-        else if (depth < 20 && (childrenOf.get(id) ?? []).some((c) => check(c.id, depth + 1))) v = true;
-        else if (!subtaskFiltersActive && (!filters.account || effAccount(id) === filters.account)) v = true;
-      }
-      memo.set(id, v);
-      return v;
-    };
-    return check;
-  }, [included, subtasksByProject, childrenOf, subtaskFiltersActive, filters.account, effAccount]);
+  const toggleGroup = (id: string) =>
+    setCollapsed((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
 
-  const branchSubtasks = (id: string, depth = 0): SharedSubtask[] => [
-    ...(subtasksByProject.get(id) ?? []),
-    ...(depth < 20 ? (childrenOf.get(id) ?? []).flatMap((c) => branchSubtasks(c.id, depth + 1)) : []),
-  ];
+  const names = (t: SharedSubtask) => t.vaIds.map((id) => people[id]?.name ?? "Unknown").join(", ");
+  const avatars = (t: SharedSubtask) => t.vaIds.map((id) => people[id]).filter((p): p is SharedPerson => Boolean(p));
+  const contextLine = (t: SharedSubtask) =>
+    `${[t.account || effAccount(t.projectId), t.name, byId.get(t.projectId)?.name].filter(Boolean).join(" · ") || "—"}${t.dueDate ? ` · Due ${formatDate(t.dueDate)}` : ""}`;
 
-  // Roots = visible nodes whose parent isn't itself in scope (so picking a
-  // sub-objective in the filter makes it the top of the tree).
-  const roots = (kind: "objective" | "operation") =>
-    projects.filter(
-      (p) => p.kind === kind && visible(p.id) && !(p.parent_project_id && included.has(p.parent_project_id) && byId.has(p.parent_project_id))
-    );
-  const objectiveRoots = roots("objective");
-  const operationRoots = roots("operation");
+  const done = shown.filter((t) => DONE.has(t.status)).length;
 
-  const assigneeNames = (t: SharedSubtask) => t.vaIds.map((id) => people[id] ?? "Unknown").join(", ");
-
-  const renderSubtask = (t: SharedSubtask) => {
-    const meta = [assigneeNames(t) || "Unassigned", t.account, t.project, t.dueDate ? `Due ${fmtDate(t.dueDate)}` : null].filter(Boolean);
-    return (
-      <div key={t.key} className="flex flex-col gap-1.5 py-2.5 px-3 rounded-lg border border-sand bg-white">
-        <div className="flex items-start justify-between gap-2">
-          <span className="text-[13px] font-semibold text-espresso leading-tight">{t.name}</span>
-          <StatusBadge status={t.status} />
-        </div>
-        <div className="text-[11px] text-stone/80">{meta.join(" · ")}</div>
-      </div>
-    );
-  };
-
-  const renderNode = (p: SharedProject, depth: number): React.ReactNode => {
-    const own = subtasksByProject.get(p.id) ?? [];
-    const kids = (childrenOf.get(p.id) ?? []).filter((c) => visible(c.id));
-    const all = branchSubtasks(p.id);
-    const done = all.filter((t) => DONE_STATUSES.has(t.status)).length;
-    const supports = p.kind === "operation" && p.linked_objective_id ? byId.get(p.linked_objective_id)?.name : null;
-    const meta = [
-      effAccount(p.id),
-      p.target_date ? `Target ${fmtDate(p.target_date)}` : null,
-      supports ? `Supports: ${supports}` : null,
-      `${done}/${all.length} subtasks done`,
-    ].filter(Boolean);
-
-    return (
-      <div key={p.id} className={depth === 0 ? "rounded-xl border border-sand bg-white p-4 space-y-3" : "ml-1 pl-3 border-l-2 border-sand space-y-2"}>
-        <div className="flex items-start justify-between gap-2">
-          <div className="min-w-0">
-            <h3 className={depth === 0 ? "text-sm font-bold text-espresso" : "text-[13px] font-bold text-espresso"}>{p.name}</h3>
-            <p className="text-[11px] text-stone/80 mt-0.5">{meta.join(" · ")}</p>
-          </div>
-          <div className="flex items-center gap-1.5 shrink-0">
-            {!p.is_active && <span className="text-[10px] font-semibold px-2 py-[2px] rounded-full border bg-stone/10 text-stone border-stone/20">Inactive</span>}
-            <ProjectStatusBadge status={p.status} />
-          </div>
-        </div>
-        {own.length > 0 && (
-          <div className="space-y-1.5">
-            {own.map(renderSubtask)}
-          </div>
-        )}
-        {own.length === 0 && kids.length === 0 && <p className="text-[11px] text-stone italic">No subtasks</p>}
-        {kids.map((c) => renderNode(c, depth + 1))}
-      </div>
-    );
-  };
-
-  const selectCls = "rounded-lg border border-sand px-2 py-1 text-[11px] text-espresso outline-none bg-white max-w-[200px]";
-  const tabCls = (active: boolean) =>
-    `rounded-md px-3 py-1.5 transition-colors ${active ? "bg-white text-espresso shadow-sm" : "text-stone hover:text-espresso"}`;
-
-  const flatRows = filteredSubtasks.filter((t) => visible(t.projectId));
+  const selectCls = "rounded-lg border border-sand px-2 py-1 text-[11px] text-espresso outline-none bg-white max-w-[220px]";
 
   return (
     <div className="mx-auto w-full max-w-6xl px-4 py-8 space-y-5">
-      <div className="flex items-end justify-between gap-3 flex-wrap">
-        <div>
-          <p className="text-[10px] font-semibold text-walnut tracking-wide uppercase">MinuteFlow</p>
-          <h1 className="text-xl font-bold text-espresso">Objectives &amp; Operations</h1>
-          <p className="text-[11px] text-stone mt-0.5">
-            {objectiveRoots.length} objectives · {operationRoots.length} operations · {flatRows.length} subtasks shown
-          </p>
-        </div>
-        <div className="inline-flex rounded-lg border border-sand bg-parchment/40 p-1 text-xs font-semibold">
-          <button type="button" className={tabCls(filters.view !== "list")} onClick={() => set("view", "")}>
-            By Objective
-          </button>
-          <button type="button" className={tabCls(filters.view === "list")} onClick={() => set("view", "list")}>
-            All Subtasks
-          </button>
-        </div>
+      <div>
+        <p className="text-[10px] font-semibold text-walnut tracking-wide uppercase">MinuteFlow</p>
+        <h1 className="text-xl font-bold text-espresso">Objectives &amp; Operations</h1>
+        <p className="text-[11px] text-stone mt-0.5">
+          {shown.length} subtasks · {done} done
+        </p>
       </div>
 
-      {/* Filters */}
+      {/* Scope — which objectives/operations and which subtasks */}
+      <div className="flex flex-wrap items-center gap-2">
+        <select value={filters.type} onChange={(e) => set("type", e.target.value)} className={selectCls} aria-label="Type">
+          <option value="">Objectives &amp; Operations</option>
+          <option value="objective">Objectives only</option>
+          <option value="operation">Operations only</option>
+        </select>
+        <select value={filters.obj} onChange={(e) => set("obj", e.target.value)} className={selectCls} aria-label="Objective or operation">
+          <option value="">All objectives / operations</option>
+          <optgroup label="Objectives">
+            {sortedProjects.filter((p) => p.kind === "objective").map((p) => (
+              <option key={p.id} value={p.id}>{p.name}</option>
+            ))}
+          </optgroup>
+          <optgroup label="Operations">
+            {sortedProjects.filter((p) => p.kind === "operation").map((p) => (
+              <option key={p.id} value={p.id}>{p.name}</option>
+            ))}
+          </optgroup>
+        </select>
+        <select value={filters.account} onChange={(e) => set("account", e.target.value)} className={selectCls} aria-label="Account">
+          <option value="">All accounts</option>
+          {accountOptions.map((a) => (
+            <option key={a} value={a}>{a}</option>
+          ))}
+        </select>
+        <select value={filters.project} onChange={(e) => set("project", e.target.value)} className={selectCls} aria-label="Project">
+          <option value="">All projects</option>
+          {projectTagOptions.map((p) => (
+            <option key={p} value={p}>{p}</option>
+          ))}
+        </select>
+        <input
+          value={filters.q}
+          onChange={(e) => set("q", e.target.value)}
+          placeholder="Search subtasks…"
+          className="rounded-lg border border-sand px-2 py-1 text-[11px] text-espresso outline-none bg-white placeholder:text-stone w-44"
+        />
+        <label className="flex items-center gap-1.5 text-[11px] text-walnut">
+          <input type="checkbox" className="accent-sage" checked={filters.archived === "1"} onChange={(e) => set("archived", e.target.checked ? "1" : "")} />
+          Include inactive / archived
+        </label>
+        {scopeFilterOn && (
+          <button
+            type="button"
+            onClick={() => setFilters((prev) => ({ ...prev, type: "", obj: "", account: "", project: "", q: "", archived: "" }))}
+            className="px-2 py-[3px] rounded-full text-[10px] font-semibold text-bark hover:text-espresso"
+          >
+            Clear
+          </button>
+        )}
+      </div>
+
+      {/* Subtask Checklist — header + view toggle as in VAProjectsTab */}
       <div className="rounded-xl border border-sand bg-white p-4 space-y-3">
-        <div className="flex items-center justify-between">
-          <h3 className="text-xs font-bold text-espresso uppercase tracking-wide">Filters</h3>
-          {anyFilter && (
-            <button
-              type="button"
-              onClick={() => setFilters((prev) => ({ ...(Object.fromEntries(FILTER_KEYS.map((k) => [k, ""])) as Filters), view: prev.view }))}
-              className="px-3 py-1 rounded-lg text-[10px] font-semibold bg-stone/10 text-stone hover:bg-stone/20 transition-colors"
-            >
-              Clear filters
-            </button>
-          )}
+        <div className="flex items-center justify-between gap-2 flex-wrap">
+          <h4 className="text-xs font-bold text-amber uppercase tracking-wide">Subtask Checklist</h4>
+          <div className="flex items-center gap-1">
+            {([
+              ["checklist", "Checklist", "amber"],
+              ["list", "List View", "sage"],
+              ["board", "Board View", "sage"],
+            ] as const).map(([v, label, accent]) => {
+              const active = view === v;
+              const cls = active
+                ? accent === "amber" ? "bg-amber text-white" : "bg-sage text-white"
+                : accent === "amber" ? "bg-amber-soft text-amber hover:bg-amber-soft/70" : "bg-stone/10 text-stone hover:bg-stone/20";
+              return (
+                <button
+                  key={v}
+                  type="button"
+                  onClick={() => set("view", v === "checklist" ? "" : v)}
+                  className={`px-3 py-1 rounded-lg text-[10px] font-semibold transition-colors ${cls}`}
+                >
+                  {label}
+                </button>
+              );
+            })}
+          </div>
         </div>
-        <div className="flex flex-wrap items-center gap-2">
-          <select value={filters.type} onChange={(e) => set("type", e.target.value)} className={selectCls} aria-label="Type">
-            <option value="">Objectives &amp; Operations</option>
-            <option value="objective">Objectives only</option>
-            <option value="operation">Operations only</option>
-          </select>
-          <select value={filters.obj} onChange={(e) => set("obj", e.target.value)} className={selectCls} aria-label="Objective or operation">
-            <option value="">All objectives / operations</option>
-            <optgroup label="Objectives">
-              {sortedProjects.filter((p) => p.kind === "objective").map((p) => (
-                <option key={p.id} value={p.id}>{p.name}</option>
-              ))}
-            </optgroup>
-            <optgroup label="Operations">
-              {sortedProjects.filter((p) => p.kind === "operation").map((p) => (
-                <option key={p.id} value={p.id}>{p.name}</option>
-              ))}
-            </optgroup>
-          </select>
-          <select value={filters.account} onChange={(e) => set("account", e.target.value)} className={selectCls} aria-label="Account">
-            <option value="">All accounts</option>
-            {accountOptions.map((a) => (
-              <option key={a} value={a}>{a}</option>
-            ))}
-          </select>
-          <select value={filters.project} onChange={(e) => set("project", e.target.value)} className={selectCls} aria-label="Project">
-            <option value="">All projects</option>
-            {projectTagOptions.map((p) => (
-              <option key={p} value={p}>{p}</option>
-            ))}
-          </select>
-          <select value={filters.va} onChange={(e) => set("va", e.target.value)} className={selectCls} aria-label="VA">
-            <option value="">All VAs</option>
-            {vaOptions.map(([id, name]) => (
-              <option key={id} value={id}>{name}</option>
-            ))}
-          </select>
-          <select value={filters.status} onChange={(e) => set("status", e.target.value)} className={selectCls} aria-label="Status">
-            <option value="">All statuses</option>
-            {statusOptions.map((s) => (
-              <option key={s} value={s}>{label(s)}</option>
-            ))}
-          </select>
-          <input
-            value={filters.q}
-            onChange={(e) => set("q", e.target.value)}
-            placeholder="Search subtasks…"
-            className="rounded-lg border border-sand px-2 py-1 text-[11px] text-espresso outline-none bg-white placeholder:text-stone w-44"
-          />
-          <label className="flex items-center gap-1.5 text-[11px] text-walnut">
-            <input type="checkbox" checked={filters.archived === "1"} onChange={(e) => set("archived", e.target.checked ? "1" : "")} />
-            Include inactive / archived
-          </label>
-        </div>
-      </div>
 
-      {filters.view === "list" ? (
-        <div className="rounded-xl border border-sand bg-white overflow-x-auto">
-          <table className="w-full text-left text-[12px]">
-            <thead>
-              <tr className="border-b border-sand bg-parchment/40">
-                {["Subtask", "Objective / Operation", "Account", "Project", "Assigned", "Due", "Status"].map((h) => (
-                  <th key={h} className="px-3 py-2 text-[10px] font-semibold text-walnut tracking-wide uppercase whitespace-nowrap">{h}</th>
-                ))}
-              </tr>
-            </thead>
-            <tbody>
-              {flatRows.map((t) => {
-                const p = byId.get(t.projectId);
+        <div className="rounded-xl border border-sand bg-white p-4 flex flex-col gap-3">
+          {/* Title + status chips + member, as in ObjectiveOverview */}
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5">
+            <h3 className="text-xs font-bold text-espresso uppercase tracking-wide">All Subtasks</h3>
+            <div className="flex flex-wrap items-center gap-1">
+              {SUB_FILTERS.map(({ key, label }) => {
+                const on = subFilters.has(key);
                 return (
-                  <tr key={t.key} className="border-b border-sand last:border-0 hover:bg-cream transition-colors">
-                    <td className="px-3 py-2 font-semibold text-espresso">{t.name}</td>
-                    <td className="px-3 py-2 text-espresso">
-                      {p?.name}
-                      {p && <span className="ml-1 text-[10px] text-stone">({p.kind === "objective" ? "Objective" : "Operation"})</span>}
-                    </td>
-                    <td className="px-3 py-2 text-walnut">{t.account || effAccount(t.projectId) || "—"}</td>
-                    <td className="px-3 py-2 text-walnut">{t.project || "—"}</td>
-                    <td className="px-3 py-2 text-walnut">{assigneeNames(t) || "Unassigned"}</td>
-                    <td className="px-3 py-2 text-walnut whitespace-nowrap">{fmtDate(t.dueDate) || "—"}</td>
-                    <td className="px-3 py-2"><StatusBadge status={t.status} /></td>
-                  </tr>
+                  <button
+                    key={key}
+                    type="button"
+                    onClick={() => toggleSubFilter(key)}
+                    className={`px-2 py-[3px] rounded-full text-[10px] font-semibold border transition-colors ${
+                      on ? "bg-sage text-white border-sage" : "bg-white text-walnut border-sand hover:border-stone"
+                    }`}
+                  >
+                    {label}
+                  </button>
                 );
               })}
-              {flatRows.length === 0 && (
-                <tr>
-                  <td colSpan={7} className="px-3 py-8 text-center text-xs text-stone">No subtasks match these filters.</td>
-                </tr>
+              {subFilters.size > 0 && (
+                <button
+                  type="button"
+                  onClick={() => set("st", "")}
+                  className="px-2 py-[3px] rounded-full text-[10px] font-semibold text-bark hover:text-espresso"
+                >
+                  Clear
+                </button>
               )}
-            </tbody>
-          </table>
-        </div>
-      ) : (
-        <div className="space-y-6">
-          {filters.type !== "operation" && (
-            <section className="space-y-3">
-              <p className="text-[10px] font-semibold text-walnut tracking-wide uppercase">Objectives ({objectiveRoots.length})</p>
-              {objectiveRoots.map((p) => renderNode(p, 0))}
-              {objectiveRoots.length === 0 && <p className="text-xs text-stone">No objectives match these filters.</p>}
-            </section>
+            </div>
+            {memberOptions.length > 0 && (
+              <select value={filters.va} onChange={(e) => set("va", e.target.value)} className="rounded-lg border border-sand px-2 py-1 text-[11px] text-espresso outline-none bg-white">
+                <option value="">All members</option>
+                {memberOptions.map(([id, name]) => (
+                  <option key={id} value={id}>{name}</option>
+                ))}
+              </select>
+            )}
+          </div>
+
+          {shown.length === 0 && view !== "board" ? (
+            <p className="text-[12px] text-walnut">{subFilters.size > 0 || filters.va || scopeFilterOn ? "No subtasks match this filter." : "No subtasks yet."}</p>
+          ) : view === "checklist" ? (
+            <div className="max-h-[70vh] overflow-y-auto space-y-2">
+              {groups.map(([pid, list]) => {
+                const expanded = !collapsed.has(pid);
+                return (
+                  <div key={pid} className="rounded-lg border border-sand overflow-hidden">
+                    <button
+                      type="button"
+                      onClick={() => toggleGroup(pid)}
+                      className="w-full flex items-center justify-between gap-2 px-2 py-1.5 bg-parchment/50 hover:bg-parchment transition-colors"
+                    >
+                      <span className="flex items-center gap-1.5 min-w-0 text-[11px] font-bold uppercase tracking-wide text-espresso">
+                        <span className="text-bark text-[9px] w-2 shrink-0">{expanded ? "▼" : "▶"}</span>
+                        <span className="truncate">{byId.get(pid)?.name ?? "—"}</span>
+                      </span>
+                      <span className="text-[10px] text-stone shrink-0">{list.length}</span>
+                    </button>
+                    {expanded && (
+                      <div className="p-1.5 divide-y divide-sand/50">
+                        {list.map((t) => {
+                          const ticked = TICKED.has(t.status);
+                          const faces = avatars(t);
+                          return (
+                            <div key={t.key} className="flex items-center gap-2 py-1.5 px-2">
+                              <input
+                                type="checkbox"
+                                checked={ticked}
+                                readOnly
+                                disabled
+                                aria-label={ticked ? "Completed" : "Not completed"}
+                                className="shrink-0 h-4 w-4 accent-sage ring-1 ring-inset ring-stone/40 rounded"
+                              />
+                              <span className="min-w-0 flex-1">
+                                <span className={`flex items-center gap-1 text-[12px] font-semibold ${ticked ? "line-through decoration-stone/60" : ""} ${titleColor(t, today)}`}>
+                                  {t.recurring && <RecurringIcon />}
+                                  {ticked && <span className="shrink-0 text-sage" aria-label="Completed">✓</span>}
+                                  <span className="truncate">{t.detail || t.name}</span>
+                                </span>
+                                <span className="block text-[10px] text-stone/70 truncate">{contextLine(t)}</span>
+                              </span>
+                              <StatusBadge status={t.status} />
+                              {faces.length > 0 && (
+                                <span className="flex -space-x-1.5 shrink-0">
+                                  {faces.slice(0, 3).map((p, i) => <Avatar key={i} person={p} />)}
+                                  {faces.length > 3 && <span className="text-[10px] text-stone self-center pl-1">+{faces.length - 3}</span>}
+                                </span>
+                              )}
+                            </div>
+                          );
+                        })}
+                      </div>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+          ) : view === "list" ? (
+            <div className="space-y-1.5">
+              {shown.map((t) => (
+                <div key={t.key} className="flex items-center gap-3 px-3 py-2.5 rounded-lg border border-sand bg-white hover:bg-cream transition-colors">
+                  <StatusBadge status={t.status} />
+                  <div className="flex-1 min-w-0 leading-tight">
+                    <span className={`flex items-center gap-1 text-[13px] font-semibold truncate ${titleColor(t, today)}`}>
+                      {TICKED.has(t.status) && <span className="shrink-0 text-sage" aria-label="Completed">✓</span>}
+                      <span className="truncate">{t.detail || t.name}</span>
+                    </span>
+                    <span className="block text-[10px] text-stone/70 truncate">{contextLine(t)}</span>
+                  </div>
+                  <span className="text-[11px] text-walnut shrink-0 hidden sm:block">{names(t) || "Unassigned"}</span>
+                  {(t.dueDate || t.startDate) && (
+                    <span className="text-[11px] text-bark shrink-0 hidden lg:block">
+                      {t.dueDate ? `Due ${formatDate(t.dueDate)}` : `Starts ${formatDate(t.startDate)}`}
+                    </span>
+                  )}
+                </div>
+              ))}
+            </div>
+          ) : (
+            <div className="overflow-x-auto">
+              <div className="flex gap-3 min-w-max items-start">
+                {BOARD_COLUMNS.map((col) => {
+                  const cards = shown.filter((t) => columnForStatus(t.status)?.key === col.key);
+                  return (
+                    <div key={col.key} className="w-64 shrink-0 rounded-xl border border-sand bg-parchment p-2.5 space-y-2">
+                      <div className="flex items-center justify-between px-0.5">
+                        <p className={`text-[11px] font-semibold tracking-wide uppercase ${COLUMN_ACCENT_TEXT[col.key] ?? "text-walnut"}`}>{col.label}</p>
+                        <span className="text-[10px] font-semibold px-2 py-[2px] rounded-full bg-stone/10 text-stone border border-stone/20">{cards.length}</span>
+                      </div>
+                      <div className="space-y-1.5 min-h-[40px] max-h-[65vh] overflow-y-auto">
+                        {cards.length === 0 && <p className="text-[11px] text-stone/60 italic px-1 py-2">Nothing here</p>}
+                        {cards.map((t) => {
+                          const overdue = Boolean(t.dueDate) && t.dueDate! < today && !DONE.has(t.status);
+                          return (
+                            <div key={t.key} className="flex flex-col gap-1.5 py-2.5 px-3 rounded-lg border border-sand bg-white">
+                              <div className="flex items-start justify-between gap-2">
+                                <span className="text-[13px] font-semibold text-espresso leading-tight line-clamp-3 whitespace-pre-wrap">{t.detail || t.name}</span>
+                                <StatusBadge status={t.status} />
+                              </div>
+                              {t.detail && <div className="text-[11px] font-semibold text-walnut">{t.name}</div>}
+                              <div className="text-[11px] text-stone/80">{names(t) || "Unassigned"}</div>
+                              <div className="flex items-start justify-between gap-2 text-[11px] text-stone/80">
+                                <span className="truncate">{byId.get(t.projectId)?.name}</span>
+                                {t.dueDate && <span className={`shrink-0 ${overdue ? "font-semibold text-terracotta" : ""}`}>Due {formatDate(t.dueDate)}</span>}
+                              </div>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
           )}
-          {filters.type !== "objective" && (
-            <section className="space-y-3">
-              <p className="text-[10px] font-semibold text-walnut tracking-wide uppercase">Operations ({operationRoots.length})</p>
-              {operationRoots.map((p) => renderNode(p, 0))}
-              {operationRoots.length === 0 && <p className="text-xs text-stone">No operations match these filters.</p>}
-            </section>
-          )}
         </div>
-      )}
+      </div>
     </div>
   );
 }
