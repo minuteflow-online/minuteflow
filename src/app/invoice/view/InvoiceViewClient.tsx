@@ -350,7 +350,16 @@ export default function InvoiceViewClient({ token }: { token: string }) {
                           : item.value;
                         return (
                           <div key={i} className="flex items-center justify-between gap-2">
-                            <span className="text-[11px] font-semibold text-[#1a5c3a]">{item.label || `Installment ${i + 1}`}</span>
+                            <span className="text-[11px] font-semibold text-[#1a5c3a]">
+                              {item.label || `Installment ${i + 1}`}
+                              {item.due_date && (
+                                <span className="ml-1.5 text-[10px] font-normal text-[#5a4000]">
+                                  Due {new Date(item.due_date + "T12:00:00Z").toLocaleDateString("en-US", {
+                                    month: "short", day: "numeric", year: "numeric", timeZone: timezone,
+                                  })}
+                                </span>
+                              )}
+                            </span>
                             <span className="text-[13px] font-extrabold text-[#1a5c3a]">{formatCurrency(amt, invoice.currency)}</span>
                           </div>
                         );
