@@ -324,13 +324,13 @@ function buildInvoiceEmail(
             ${invoice.to_address ? `<div style="font-size:10px; color:#5a4000; margin-top:2px;">${invoice.to_address}</div>` : ""}
             <div style="margin-top:14px;">
               ${hasSchedule ? (() => {
-                const schedule = invoice.payment_schedule as Array<{ label: string; amount_type: string; value: number }>;
+                const schedule = invoice.payment_schedule as Array<{ label: string; amount_type: string; value: number; due_date?: string }>;
                 const rows = schedule.map((item, i) => {
                   const amt = item.amount_type === "percentage"
                     ? Math.round((item.value / 100) * finalTotal * 100) / 100
                     : item.value;
                   return `<div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:3px;">
-                    <span style="font-size:11px; font-weight:600; color:#1a5c3a;">${item.label || `Installment ${i + 1}`}</span>
+                    <span style="font-size:11px; font-weight:600; color:#1a5c3a;">${item.label || `Installment ${i + 1}`}${item.due_date ? `<span style="margin-left:6px; font-size:10px; font-weight:400; color:#5a4000;">Due ${new Date(item.due_date + "T12:00:00Z").toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric", timeZone: timezone })}</span>` : ""}</span>
                     <span style="font-size:13px; font-weight:800; color:#1a5c3a;">${formatCurrency(amt, invoice.currency)}</span>
                   </div>`;
                 }).join("");

@@ -12575,13 +12575,20 @@ function InvoicesTab({ profiles, orgTimezone }: { profiles: Profile[]; orgTimezo
                         {hasSchedule ? (
                           <>
                             <div className="text-[9px] font-bold uppercase tracking-wider text-[#5a4000] mb-1">Payment Schedule</div>
-                            {(inv.payment_schedule as Array<{ label: string; amount_type: string; value: number }>).map((item, i) => {
+                            {(inv.payment_schedule as Array<{ label: string; amount_type: string; value: number; due_date?: string }>).map((item, i) => {
                               const amt = item.amount_type === "percentage"
                                 ? Math.round((item.value / 100) * Number(inv.total) * 100) / 100
                                 : item.value;
                               return (
                                 <div key={i} className="flex items-center justify-between mb-1">
-                                  <span className="text-[11px] font-semibold text-[#1a5c3a]">{item.label || `Installment ${i + 1}`}</span>
+                                  <span className="text-[11px] font-semibold text-[#1a5c3a]">
+                                    {item.label || `Installment ${i + 1}`}
+                                    {item.due_date && (
+                                      <span className="ml-1.5 text-[10px] font-normal text-[#5a4000]">
+                                        Due {new Date(item.due_date + "T12:00:00Z").toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric", timeZone: orgTimezone })}
+                                      </span>
+                                    )}
+                                  </span>
                                   <span className="text-[13px] font-extrabold text-[#1a5c3a]">{formatCurrency(amt, inv.currency)}</span>
                                 </div>
                               );
