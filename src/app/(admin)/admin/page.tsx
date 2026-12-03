@@ -8089,6 +8089,14 @@ function InvoicesTab({ profiles, orgTimezone }: { profiles: Profile[]; orgTimezo
   // this invoice's previous_balance; unticking leaves one behind to carry later.
   const [carryItems, setCarryItems] = useState<CarryCandidate[]>([]);
 
+  // Same candidates for an invoice being edited. Unlike the builder these start
+  // unticked: an existing invoice may already have a hand-typed previous
+  // balance covering them, and auto-including would bill that money twice.
+  const [editCarryItems, setEditCarryItems] = useState<CarryCandidate[]>([]);
+  // Which invoice the in-flight candidate fetch is for, so a slow response for
+  // one invoice never lands on another opened after it.
+  const editCarryForRef = useRef<number | null>(null);
+
   // Tracks settled status for expense line items in detail view
   const [expenseSettledMap, setExpenseSettledMap] = useState<Record<number, boolean>>({});
 
@@ -9340,6 +9348,28 @@ function InvoicesTab({ profiles, orgTimezone }: { profiles: Profile[]; orgTimezo
     fetchInvoices();
   };
 
+  /**
+   * Earlier invoices for the same client/account whose open balance could be
+   * rolled into this one. Only invoices issued on or before this one count — a
+   * December shortfall doesn't belong on November's bill. Paid and dead
+   * invoices can't be edited, so they get no candidates.
+   */
+  const loadEditCarryItems = async (invoice: Invoice) => {
+    editCarryForRef.current = invoice.id;
+    setEditCarryItems([]);
+    if (["paid", "cancelled", "trash"].includes(invoice.status)) return;
+    const target = invoice.client_id != null
+      ? { clientId: invoice.client_id }
+      : { accountName: invoice.account_name };
+    const candidates = await fetchCarryCandidates(supabase, target, invoice.id);
+    if (editCarryForRef.current !== invoice.id) return;
+    setEditCarryItems(
+      candidates
+        .filter((c) => c.issue_date <= invoice.issue_date)
+        .map((c) => ({ ...c, excluded: true }))
+    );
+  };
+
   const openInvoiceDetail = async (invoice: Invoice) => {
     setExpensePickerOpen(false);
     setSelectedInvoice(invoice);
@@ -9368,6 +9398,7 @@ function InvoicesTab({ profiles, orgTimezone }: { profiles: Profile[]; orgTimezo
     setHoursNotBilledLabel(invoice.hours_not_billed_label || "Volunteer");
     setEditPreviousBalance(invoice.previous_balance != null ? String(invoice.previous_balance) : "");
     setEditPreviousBalanceNote(invoice.previous_balance_note ?? "");
+    loadEditCarryItems(invoice);
     setEditAllowCustomAmount(invoice.allow_custom_amount ?? true);
     setEditTemplateId(invoice.payment_template_id ?? null);
     setEditSchedule((invoice.payment_schedule ?? []) as PaymentScheduleItem[]);
@@ -9585,6 +9616,16 @@ function InvoicesTab({ profiles, orgTimezone }: { profiles: Profile[]; orgTimezo
     const adjustment = parseFloat(editAdjustment) || 0;
     const total = subtotal - adjustment;
 
+    // Ticked carry-forward balances add on top of whatever previous balance is
+    // already typed in, same as the builder. Once saved they're stamped as
+    // carried, so the next edit opens with them folded into the typed field.
+    const carriedIn = editCarryItems.filter((c) => !c.excluded);
+    const typedPrevBalance = parseFloat(editPreviousBalance) || 0;
+    const prevBalanceToSave = Math.round((typedPrevBalance + carryTotal(editCarryItems)) * 100) / 100;
+    const prevNoteToSave = [editPreviousBalanceNote, carryNote(editCarryItems)].filter(Boolean).join(" · ");
+    const previousBalanceValue = prevBalanceToSave !== 0 ? prevBalanceToSave : null;
+    const previousBalanceNoteValue = prevNoteToSave || null;
+
     const updateData: Record<string, unknown> = {
       subtotal,
       adjustment_amount: adjustment,
@@ -9600,8 +9641,8 @@ function InvoicesTab({ profiles, orgTimezone }: { profiles: Profile[]; orgTimezo
       rate_amount: rateAmount ? parseFloat(rateAmount) : null,
       hours_not_billed: hoursNotBilled ? parseFloat(hoursNotBilled) : null,
       hours_not_billed_label: hoursNotBilled && hoursNotBilledLabel ? hoursNotBilledLabel : null,
-      previous_balance: editPreviousBalance ? parseFloat(editPreviousBalance) : null,
-      previous_balance_note: editPreviousBalanceNote || null,
+      previous_balance: previousBalanceValue,
+      previous_balance_note: previousBalanceNoteValue,
       service_type: serviceType || null,
       to_name: editToName || selectedInvoice.to_name,
       to_email: editToEmail || null,
@@ -9624,6 +9665,18 @@ function InvoicesTab({ profiles, orgTimezone }: { profiles: Profile[]; orgTimezo
       : null;
 
     await supabase.from("invoices").update(updateData).eq("id", selectedInvoice.id);
+
+    // Close out the absorbed invoices so their balance isn't carried or
+    // reminded a second time, then let the payment rows re-derive status — a
+    // partially paid invoice that just took on more balance owes more now.
+    let syncedPayment: Awaited<ReturnType<typeof syncInvoicePaymentState>> = null;
+    if (carriedIn.length > 0) {
+      await markCarried(supabase, editCarryItems, selectedInvoice.id);
+      syncedPayment = await syncInvoicePaymentState(supabase, selectedInvoice.id);
+      setEditCarryItems((prev) => prev.filter((c) => c.excluded));
+      setEditPreviousBalance(previousBalanceValue != null ? String(previousBalanceValue) : "");
+      setEditPreviousBalanceNote(prevNoteToSave);
+    }
 
     // Save line item changes. Negative ids mark manually-added rows that don't
     // exist in the DB yet (from "+ Add Item" / CSV import) — insert those;
@@ -9733,8 +9786,9 @@ function InvoicesTab({ profiles, orgTimezone }: { profiles: Profile[]; orgTimezo
             rate_amount: rateAmount ? parseFloat(rateAmount) : null,
             hours_not_billed: hoursNotBilled ? parseFloat(hoursNotBilled) : null,
             hours_not_billed_label: hoursNotBilled && hoursNotBilledLabel ? hoursNotBilledLabel : null,
-            previous_balance: editPreviousBalance ? parseFloat(editPreviousBalance) : null,
-            previous_balance_note: editPreviousBalanceNote || null,
+            previous_balance: previousBalanceValue,
+            previous_balance_note: previousBalanceNoteValue,
+            ...(syncedPayment ? { amount_paid: syncedPayment.amount_paid, status: syncedPayment.status, paid_date: syncedPayment.paid_date } : {}),
             service_type: serviceType || null,
             to_name: editToName || prev.to_name,
             to_email: editToEmail || null,
@@ -11361,6 +11415,9 @@ function InvoicesTab({ profiles, orgTimezone }: { profiles: Profile[]; orgTimezo
                   setHoursNotBilledLabel(inv.hours_not_billed_label || "Volunteer");
                   setEditPreviousBalance(inv.previous_balance != null ? String(inv.previous_balance) : "");
                   setEditPreviousBalanceNote(inv.previous_balance_note ?? "");
+                  // Fresh and unticked every time edit opens, so a cancelled
+                  // edit's ticks never ride along into a later save.
+                  loadEditCarryItems(inv);
                   setServiceType(inv.service_type ?? "");
                   setEditToName(inv.to_name ?? "");
                   setEditToEmail(inv.to_email ?? "");
@@ -11747,11 +11804,71 @@ function InvoicesTab({ profiles, orgTimezone }: { profiles: Profile[]; orgTimezo
                   />
                 )}
               </div>
-              {parseFloat(editPreviousBalance) > 0 && (
+              {/* Carried Forward — open balances on this client's earlier invoices */}
+              {editCarryItems.length > 0 && (
+                <div className="col-span-2 rounded-lg border border-slate-blue/30 overflow-hidden">
+                  <div className="px-4 py-2.5 bg-slate-blue-soft border-b border-slate-blue/30">
+                    <p className="text-[10px] font-bold uppercase tracking-widest text-slate-blue">
+                      Carried Forward — Tick to add ({editCarryItems.filter(c => !c.excluded).length} of {editCarryItems.length} included)
+                    </p>
+                    <p className="mt-0.5 text-[11px] text-slate-blue/80">
+                      Added on top of the Previous Balance above. Leave unticked anything that amount already covers.
+                    </p>
+                  </div>
+                  <table className="w-full text-left text-[12px]">
+                    <thead>
+                      <tr className="border-b border-slate-blue/20 bg-slate-blue-soft/50 text-[10px] font-semibold uppercase tracking-wider text-slate-blue">
+                        <th className="px-4 py-2.5">Include</th>
+                        <th className="px-4 py-2.5">Invoice</th>
+                        <th className="px-3 py-2.5">Issued</th>
+                        <th className="px-3 py-2.5">Type</th>
+                        <th className="px-3 py-2.5 text-right">Amount</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-blue/10">
+                      {editCarryItems.map((c) => (
+                        <tr key={c.invoice_id} className={`hover:bg-slate-blue-soft/40 transition-colors${c.excluded ? " line-through opacity-50" : ""}`}>
+                          <td className="px-4 py-2.5 text-center">
+                            <input
+                              type="checkbox"
+                              checked={!c.excluded}
+                              onChange={() => setEditCarryItems(prev => prev.map(i => i.invoice_id === c.invoice_id ? { ...i, excluded: !i.excluded } : i))}
+                              className="cursor-pointer"
+                            />
+                          </td>
+                          <td className="px-4 py-2.5 text-espresso font-medium">{c.invoice_number}</td>
+                          <td className="px-3 py-2.5 text-bark text-[11px]">{c.issue_date}</td>
+                          <td className="px-3 py-2.5">
+                            <span className={`text-[10px] font-semibold px-2 py-[2px] rounded-full border ${c.amount < 0 ? "bg-sage-soft text-sage border-sage/20" : "bg-amber-50 text-amber-600 border-amber-200"}`}>
+                              {c.amount < 0 ? "Credit" : "Unpaid"}
+                            </span>
+                          </td>
+                          <td className={`px-3 py-2.5 text-right font-medium ${c.amount < 0 ? "text-sage" : "text-espresso"}`}>
+                            {c.amount < 0 ? `− ${formatCurrency(Math.abs(c.amount))}` : formatCurrency(c.amount)}
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                    <tfoot>
+                      <tr className="border-t border-slate-blue/30 bg-slate-blue-soft">
+                        <td colSpan={4} className="px-4 py-2 text-[11px] font-semibold text-slate-blue text-right">
+                          {carryTotal(editCarryItems) < 0 ? "Credit Applied" : "Adds to Previous Balance"}
+                        </td>
+                        <td className="px-3 py-2 text-right font-bold text-slate-blue text-[11px]">
+                          {carryTotal(editCarryItems) < 0
+                            ? `− ${formatCurrency(Math.abs(carryTotal(editCarryItems)))}`
+                            : formatCurrency(carryTotal(editCarryItems))}
+                        </td>
+                      </tr>
+                    </tfoot>
+                  </table>
+                </div>
+              )}
+              {((parseFloat(editPreviousBalance) || 0) + carryTotal(editCarryItems)) !== 0 && (
                 <div className="col-span-2">
                   <label className="mb-1 block text-[11px] font-semibold uppercase tracking-wider text-bark">Current Balance Due</label>
                   <div className="rounded-lg border border-terracotta bg-[#fff8f5] px-3 py-2 text-[16px] font-bold text-terracotta">
-                    {formatCurrency((parseFloat(editSubtotal) || 0) - (parseFloat(editAdjustment) || 0) + (parseFloat(editPreviousBalance) || 0))}
+                    {formatCurrency((parseFloat(editSubtotal) || 0) - (parseFloat(editAdjustment) || 0) + (parseFloat(editPreviousBalance) || 0) + carryTotal(editCarryItems))}
                   </div>
                 </div>
               )}
