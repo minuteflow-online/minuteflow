@@ -5,6 +5,7 @@ import { createClient } from "@/lib/supabase/client";
 import { hasBroadAdminAccess } from "@/lib/financialAccess";
 import VAProjectsTab from "@/components/VAProjectsTab";
 import RecurringTemplatesManager from "@/components/RecurringTemplatesManager";
+import ShareWorkLinkButton from "@/components/ShareWorkLinkButton";
 import type { RecurringTaskTemplate, UserRole } from "@/types/database";
 
 type TeamMember = { id: string; full_name: string; username: string; role?: string; position?: string; avatar_url?: string | null };
@@ -132,6 +133,7 @@ export default function ProductivityOperationsPage() {
           </button>
         </div>
 
+        {isAdminTier && <ShareWorkLinkButton />}
       </div>
       )}
 
