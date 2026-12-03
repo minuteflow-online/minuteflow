@@ -4,7 +4,7 @@ import { updateSession } from "@/lib/supabase/middleware";
 
 export async function proxy(request: NextRequest) {
   // Public routes — no auth required
-  if (request.nextUrl.pathname.startsWith("/invoice/")) {
+  if (request.nextUrl.pathname.startsWith("/invoice/") || request.nextUrl.pathname.startsWith("/shared/")) {
     return NextResponse.next();
   }
   return await updateSession(request);

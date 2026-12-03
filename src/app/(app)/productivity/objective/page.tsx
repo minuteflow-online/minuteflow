@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import { createClient } from "@/lib/supabase/client";
 import { hasBroadAdminAccess } from "@/lib/financialAccess";
 import VAProjectsTab from "@/components/VAProjectsTab";
+import ShareWorkLinkButton from "@/components/ShareWorkLinkButton";
 import type { UserRole } from "@/types/database";
 
 type TeamMember = { id: string; full_name: string; username: string; avatar_url?: string | null };
@@ -42,7 +43,15 @@ export default function ProductivityObjectivePage() {
     return <div className="p-8 text-center text-xs text-stone">Loading…</div>;
   }
 
+  const isAdmin = hasBroadAdminAccess({ role });
   return (
-    <VAProjectsTab kind="objective" activeProfiles={teamMembers} currentUserId={userId} isAdmin={hasBroadAdminAccess({ role })} isClient={role === "client"} />
+    <div className="space-y-4">
+      {isAdmin && (
+        <div className="flex justify-end">
+          <ShareWorkLinkButton />
+        </div>
+      )}
+      <VAProjectsTab kind="objective" activeProfiles={teamMembers} currentUserId={userId} isAdmin={isAdmin} isClient={role === "client"} />
+    </div>
   );
 }
