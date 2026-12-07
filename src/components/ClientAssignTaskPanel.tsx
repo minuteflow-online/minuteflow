@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import Link from "next/link";
+import type { BankProject, BankTask } from "@/components/ClientTaskBankPanel";
 
 interface VaOption {
   id: string;
@@ -36,6 +37,36 @@ export default function ClientAssignTaskPanel({
   const [reviewRequired, setReviewRequired] = useState(true);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
+  // The client's own task bank (Admin → Projects & Tasks). Picking one fills
+  // the form; the task then carries that project's name.
+  const [bankProjects, setBankProjects] = useState<BankProject[]>([]);
+  const [bankTasks, setBankTasks] = useState<BankTask[]>([]);
+  const [bankPick, setBankPick] = useState("");
+  const [projectName, setProjectName] = useState<string | null>(null);
+
+  useEffect(() => {
+    fetch("/api/client-admin/task-bank", { cache: "no-store" })
+      .then((r) => (r.ok ? r.json() : { projects: [], tasks: [] }))
+      .then((d: { projects?: BankProject[]; tasks?: BankTask[] }) => {
+        setBankProjects(d.projects ?? []);
+        setBankTasks((d.tasks ?? []).filter((t) => (t as BankTask & { is_active?: boolean }).is_active !== false));
+      })
+      .catch(() => {});
+  }, []);
+
+  const pickFromBank = (id: string) => {
+    setBankPick(id);
+    const t = bankTasks.find((x) => String(x.id) === id);
+    if (!t) {
+      setProjectName(null);
+      return;
+    }
+    setTaskName(t.task_name);
+    setTaskDetail(t.details ?? "");
+    setCategory(t.category);
+    if (t.planned_minutes) setPlannedHours(String(t.planned_minutes / 60));
+    setProjectName(bankProjects.find((p) => p.id === t.project_id)?.name ?? null);
+  };
 
   useEffect(() => {
     fetch("/api/organization-invites")
@@ -57,6 +88,8 @@ export default function ClientAssignTaskPanel({
   }, []);
 
   const reset = () => {
+    setBankPick("");
+    setProjectName(null);
     setTaskName("");
     setTaskDetail("");
     setCategory("Task");
@@ -85,6 +118,8 @@ export default function ClientAssignTaskPanel({
         va_ids: [vaId],
         task_name: taskName.trim(),
         task_detail: taskDetail.trim() || null,
+        // From the task bank only; the server checks it's one of this client's projects.
+        project: projectName,
         category,
         due_date: dueDate || null,
         // Starts today; the planned time is what puts it on the VA's
@@ -160,6 +195,30 @@ export default function ClientAssignTaskPanel({
           ))}
         </select>
       </div>
+
+      {bankTasks.length > 0 && (
+        <div>
+          <label className="block text-[11px] font-semibold text-walnut mb-1">From your task bank (optional)</label>
+          <select
+            value={bankPick}
+            onChange={(e) => pickFromBank(e.target.value)}
+            className="w-full rounded-lg border border-sand px-2 py-1.5 text-xs text-espresso outline-none bg-white"
+          >
+            <option value="">— Type a new task below —</option>
+            {[...bankProjects, null].map((p) => {
+              const items = bankTasks.filter((t) => t.project_id === (p?.id ?? null));
+              if (items.length === 0) return null;
+              return (
+                <optgroup key={p?.id ?? "none"} label={p?.name ?? "No project"}>
+                  {items.map((t) => (
+                    <option key={t.id} value={t.id}>{t.task_name}</option>
+                  ))}
+                </optgroup>
+              );
+            })}
+          </select>
+        </div>
+      )}
 
       <div>
         <label className="block text-[11px] font-semibold text-walnut mb-1">Task</label>

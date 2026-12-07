@@ -14,6 +14,7 @@ import ClientBroadcastsPanel from "@/components/ClientBroadcastsPanel";
 import ClientResourcesPanel from "@/components/ClientResourcesPanel";
 import ClientVaRequestsPanel from "@/components/ClientVaRequestsPanel";
 import ClientVaFeedbackPanel from "@/components/ClientVaFeedbackPanel";
+import ClientTaskBankPanel from "@/components/ClientTaskBankPanel";
 import { getTimezoneAbbr } from "@/lib/utils";
 
 /*
@@ -25,7 +26,7 @@ import { getTimezoneAbbr } from "@/lib/utils";
  * routes.
  */
 
-type ClientAdminTab = "overview" | "screenshots" | "team" | "task_assignments" | "va_resources" | "va_feedback" | "va_requests" | "va_broadcasts" | "bug_reports";
+type ClientAdminTab = "overview" | "screenshots" | "projects" | "team" | "task_assignments" | "va_resources" | "va_feedback" | "va_requests" | "va_broadcasts" | "bug_reports";
 type Section = "admin" | "team";
 
 // Icons copied from the real Admin panel's SIDEBAR_TABS so the two match.
@@ -50,6 +51,17 @@ const TABS: Record<ClientAdminTab, { label: string; subtitle: string; icon: Reac
         <rect x="3" y="3" width="18" height="18" rx="2" />
         <circle cx="8.5" cy="8.5" r="1.5" />
         <polyline points="21 15 16 10 5 21" />
+      </svg>
+    ),
+  },
+  projects: {
+    label: "Projects & Tasks",
+    subtitle: "Your projects and the tasks you hand out often",
+    icon: (
+      <svg className="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5">
+        <path d="M22 19a2 2 0 01-2 2H4a2 2 0 01-2-2V5a2 2 0 012-2h5l2 3h9a2 2 0 012 2z" />
+        <line x1="12" y1="11" x2="12" y2="17" />
+        <line x1="9" y1="14" x2="15" y2="14" />
       </svg>
     ),
   },
@@ -133,6 +145,7 @@ const GROUPS: Record<Section, Group[]> = {
   admin: [
     { id: "pinned", tabs: ["overview"] },
     { id: "activity", label: "Activity", tabs: ["screenshots"] },
+    { id: "work", label: "Work", tabs: ["projects"] },
   ],
   team: [{ id: "team", label: "Team", tabs: ["team", "task_assignments", "va_resources", "va_feedback", "va_requests", "va_broadcasts", "bug_reports"] }],
 };
@@ -140,6 +153,7 @@ const GROUPS: Record<Section, Group[]> = {
 const SECTION_OF: Record<ClientAdminTab, Section> = {
   overview: "admin",
   screenshots: "admin",
+  projects: "admin",
   team: "team",
   task_assignments: "team",
   va_resources: "team",
@@ -172,7 +186,7 @@ function ClientAdminFromUrl() {
 function ClientAdminPanel({ initialTab }: { initialTab: ClientAdminTab }) {
   const [activeTab, setActiveTab] = useState<ClientAdminTab>(initialTab);
   const [section, setSection] = useState<Section>(SECTION_OF[initialTab]);
-  const [expanded, setExpanded] = useState<Set<string>>(new Set(["activity", "team"]));
+  const [expanded, setExpanded] = useState<Set<string>>(new Set(["activity", "work", "team"]));
   const [refreshKey, setRefreshKey] = useState(0);
   const [timezone, setTimezone] = useState("UTC");
   const [clock, setClock] = useState("");
@@ -325,6 +339,7 @@ function ClientAdminPanel({ initialTab }: { initialTab: ClientAdminTab }) {
             </div>
           )}
           {activeTab === "screenshots" && <ClientScreenshotsPanel key={refreshKey} />}
+          {activeTab === "projects" && <ClientTaskBankPanel key={refreshKey} />}
           {activeTab === "team" && <ClientOrgTeamPanel key={refreshKey} />}
           {activeTab === "va_resources" && <ClientResourcesPanel key={refreshKey} />}
           {activeTab === "va_feedback" && <ClientVaFeedbackPanel key={refreshKey} />}
