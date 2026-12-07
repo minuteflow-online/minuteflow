@@ -57,13 +57,19 @@ function longDate(iso: string): string {
 async function birthdaysOn(date: string) {
   const supabase = service();
   const [, month, day] = date.split("-");
-  const { data } = await supabase
-    .from("profiles")
-    .select("full_name, username, birthday, telegram_chat_id")
-    .eq("is_active", true)
-    .not("birthday", "is", null);
+  // Birthdays live in the private profile_private_info table.
+  const { data: rows } = await supabase.from("profile_private_info").select("profile_id, birthday").not("birthday", "is", null);
+  const birthdayOf = new Map((rows ?? []).map((r) => [r.profile_id as string, r.birthday as string]));
+  const { data: people } = birthdayOf.size
+    ? await supabase
+        .from("profiles")
+        .select("id, full_name, username, telegram_chat_id")
+        .eq("is_active", true)
+        .in("id", [...birthdayOf.keys()])
+    : { data: [] as { id: string; full_name: string | null; username: string | null; telegram_chat_id: number | null }[] };
+  const data = (people ?? []).map((p) => ({ ...p, birthday: birthdayOf.get(p.id as string) ?? null }));
 
-  return (data ?? []).filter((p) => {
+  return data.filter((p) => {
     const b = String(p.birthday);
     return b.slice(5, 7) === month && b.slice(8, 10) === day;
   });

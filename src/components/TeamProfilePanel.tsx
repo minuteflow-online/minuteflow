@@ -10,6 +10,7 @@ import { shiftHoursFromProfile, vaBudgetType, hourlyRateFromProfile } from "@/li
 import { formatPayMoney, normalizePayCurrency, payCurrencySymbol } from "@/lib/payroll";
 import { loadPaymentAccounts, savePaymentAccounts } from "@/lib/paymentAccounts";
 import { hasFinancialAccess } from "@/lib/financialAccess";
+import { loadPrivateInfo, savePrivateInfo } from "@/lib/profilePrivateInfo";
 
 // ── Types ──────────────────────────────────────────────────────────────────
 
@@ -108,7 +109,7 @@ export default function TeamProfilePanel({ userId, isAdmin }: { userId: string; 
       supabase.auth.getUser(),
       supabase
         .from("profiles")
-        .select("id,full_name,username,department,position,phone,address,emergency_contact_name,emergency_contact_phone,birthday,date_started,pay_rate,pay_rate_type,pay_currency,work_days,shift_hours,shift_start,shift_end,daily_budget_unit,daily_budget_limit,weekly_budget_limit,monthly_budget_limit")
+        .select("id,full_name,username,department,position,date_started,pay_rate,pay_rate_type,pay_currency,work_days,shift_hours,shift_start,shift_end,daily_budget_unit,daily_budget_limit,weekly_budget_limit,monthly_budget_limit")
         .eq("id", userId)
         .single(),
       supabase.from("profile_milestones").select("*").eq("user_id", userId).order("milestone_date", { ascending: false }),
@@ -127,7 +128,9 @@ export default function TeamProfilePanel({ userId, isAdmin }: { userId: string; 
       setSeesPayment(authRes.data.user.id === userId || hasFinancialAccess(cp as { role?: string; department?: string } | null));
     }
 
-    setProfile((profileRes.data as ExtendedProfile | null) ?? null);
+    // Contact details come from the private table (admins and the person only).
+    const privateInfo = await loadPrivateInfo(supabase, userId);
+    setProfile(profileRes.data ? ({ ...(profileRes.data as ExtendedProfile), ...privateInfo } as ExtendedProfile) : null);
     setMilestones((milestonesRes.data || []) as ProfileMilestone[]);
     setNotes((notesRes.data || []) as ProfileNote[]);
     setLinks((linksRes.data || []) as ProfileLink[]);
@@ -350,14 +353,18 @@ function PersonalInfoSection({
 
   const handleSave = async () => {
     setSaving(true);
-    await supabase.from("profiles").update({
-      phone: form.phone || null,
-      address: form.address || null,
-      emergency_contact_name: form.emergency_contact_name || null,
-      emergency_contact_phone: form.emergency_contact_phone || null,
-      birthday: form.birthday || null,
-      date_started: form.date_started || null,
-    }).eq("id", userId);
+    // Contact details go to the private profile_private_info table; only
+    // date_started stays on profiles.
+    await Promise.all([
+      savePrivateInfo(supabase, userId, {
+        phone: form.phone || null,
+        address: form.address || null,
+        emergency_contact_name: form.emergency_contact_name || null,
+        emergency_contact_phone: form.emergency_contact_phone || null,
+        birthday: form.birthday || null,
+      }),
+      supabase.from("profiles").update({ date_started: form.date_started || null }).eq("id", userId),
+    ]);
     setSaving(false);
     setEditing(false);
     onRefresh();
