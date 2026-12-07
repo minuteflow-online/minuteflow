@@ -6,6 +6,7 @@ import type { Profile } from "@/types/database";
 import VaBroadcastsPortalTab from "@/components/VaBroadcastsPortalTab";
 import VAProfileTab from "@/components/VAProfileTab";
 import MyClientPosts from "@/components/MyClientPosts";
+import MyClientRequests from "@/components/MyClientRequests";
 import { normalizeByDateValue, isFixedPeriodRate, formatPayMoney, type ByDateValue } from "@/lib/payroll";
 import { useUrlTab } from "@/hooks/useUrlTab";
 import { hasModerationAccess, canReviewBugReports } from "@/lib/financialAccess";
@@ -2230,13 +2231,19 @@ export default function VaPortalPage() {
           <VaBroadcastsPortalTab category="job_posting" />
         )}
         {activeTab === "requests" && currentUserId && (
-          <RequestsTab currentUserId={currentUserId} isAdmin={isAdmin} />
+          <>
+            <MyClientRequests kind="requests" />
+            <RequestsTab currentUserId={currentUserId} isAdmin={isAdmin} />
+          </>
         )}
         {activeTab === "paystubs" && currentUserId && (
           <PaystubsTab currentUserId={currentUserId} />
         )}
         {activeTab === "feedback" && currentUserId && (
-          <FeedbackTab currentUserId={currentUserId} isAdmin={isAdmin} />
+          <>
+            <MyClientRequests kind="feedback" />
+            <FeedbackTab currentUserId={currentUserId} isAdmin={isAdmin} />
+          </>
         )}
         {activeTab === "trainings" && (
           <VaBroadcastsPortalTab category="training" />
