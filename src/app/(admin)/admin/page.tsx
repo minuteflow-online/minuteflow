@@ -798,7 +798,14 @@ export default function AdminPage() {
     // Payment details come from the private table (finance-access staff see
     // everyone's; anyone else only their own) — never from profiles.
     const paymentByProfile = await loadAllPaymentAccounts(supabase);
-    setProfiles(((profilesRes.data ?? []) as Profile[]).map((p) => ({ ...p, payment_accounts: paymentByProfile.get(p.id) ?? null })));
+    // Client logins (role "client") belong to their own companies and are
+    // managed in Client Accounts — never listed with the agency's staff
+    // (Team Management, Overview counts, Paystubs, Invoices pickers).
+    setProfiles(
+      ((profilesRes.data ?? []) as Profile[])
+        .filter((p) => p.role !== "client")
+        .map((p) => ({ ...p, payment_accounts: paymentByProfile.get(p.id) ?? null }))
+    );
     setSessions((sessionsRes.data ?? []) as Session[]);
     setLogs((todayLogsRes.data ?? []) as TimeLog[]);
     setAllScreenshots((screenshotsRes.data ?? []) as TaskScreenshot[]);
