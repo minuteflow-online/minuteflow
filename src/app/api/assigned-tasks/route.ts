@@ -740,13 +740,25 @@ export async function POST(request: Request) {
       .maybeSingle();
     clientOrgName = (org?.name as string | null) ?? null;
   }
+  // A client may file the task under one of its own task-bank projects
+  // (org_projects); anything else — or a VA's own client task — is "Client Work".
+  let clientProjectName = "Client Work";
+  if (isClientPost && labelOrgId && typeof project === "string" && project.trim()) {
+    const { data: bankProject } = await adminSupabase
+      .from("org_projects")
+      .select("name")
+      .eq("organization_id", labelOrgId)
+      .ilike("name", project.trim())
+      .maybeSingle();
+    if (bankProject?.name) clientProjectName = bankProject.name as string;
+  }
 
   // Insert the task
   const { data: task, error: taskError } = await adminSupabase
     .from("assigned_tasks")
     .insert({
       account: labelOrgId ? clientOrgName : account ?? null,
-      project: labelOrgId ? "Client Work" : project ?? null,
+      project: labelOrgId ? clientProjectName : project ?? null,
       task_name: task_name.trim(),
       category: category ?? null,
       task_detail: task_detail ?? null,
