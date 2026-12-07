@@ -11,6 +11,7 @@ import VaAccountAssignments from "@/components/VaAccountAssignments";
 import AccountBudgetAllocation from "@/components/AccountBudgetAllocation";
 import { vaBudgetType } from "@/lib/budget";
 import { loadPaymentAccounts, savePaymentAccounts } from "@/lib/paymentAccounts";
+import { loadPrivateInfo, savePrivateInfo } from "@/lib/profilePrivateInfo";
 import { formatPayMoney } from "@/lib/payroll";
 import { displayRole, formatTenure } from "@/lib/utils";
 
@@ -99,7 +100,7 @@ export default function VAProfileTab({
     const [profileRes, milestonesRes, notesRes, linksRes, filesRes] = await Promise.all([
       supabase
         .from("profiles")
-        .select("id,phone,address,emergency_contact_name,emergency_contact_phone,birthday,date_started")
+        .select("id,date_started")
         .eq("id", userId)
         .single(),
       supabase.from("profile_milestones").select("*").eq("user_id", userId).order("milestone_date", { ascending: false }),
@@ -108,7 +109,9 @@ export default function VAProfileTab({
       supabase.from("profile_files").select("*").eq("user_id", userId).order("created_at", { ascending: false }),
     ]);
 
-    setExtProfile((profileRes.data as ExtendedProfile | null) ?? null);
+    // Contact details come from the private profile_private_info table.
+    const privateInfo = await loadPrivateInfo(supabase, userId);
+    setExtProfile(profileRes.data ? ({ ...(profileRes.data as ExtendedProfile), ...privateInfo } as ExtendedProfile) : null);
     setMilestones((milestonesRes.data || []) as ProfileMilestone[]);
     setNotes((notesRes.data || []) as ProfileNote[]);
     setLinks((linksRes.data || []) as ProfileLink[]);
@@ -434,14 +437,18 @@ function ExtendedInfoSection({
 
   const handleSave = async () => {
     setSaving(true);
-    await supabase.from("profiles").update({
-      phone: form.phone || null,
-      address: form.address || null,
-      emergency_contact_name: form.emergency_contact_name || null,
-      emergency_contact_phone: form.emergency_contact_phone || null,
-      birthday: form.birthday || null,
-      date_started: form.date_started || null,
-    }).eq("id", userId);
+    // Contact details go to the private profile_private_info table; only
+    // date_started stays on profiles.
+    await Promise.all([
+      savePrivateInfo(supabase, userId, {
+        phone: form.phone || null,
+        address: form.address || null,
+        emergency_contact_name: form.emergency_contact_name || null,
+        emergency_contact_phone: form.emergency_contact_phone || null,
+        birthday: form.birthday || null,
+      }),
+      supabase.from("profiles").update({ date_started: form.date_started || null }).eq("id", userId),
+    ]);
     setSaving(false);
     setEditing(false);
     onRefresh();
