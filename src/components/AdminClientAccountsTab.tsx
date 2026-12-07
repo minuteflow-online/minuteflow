@@ -9,7 +9,10 @@ type OrgRow = {
   name: string;
   clientType: ClientType;
   ownerName: string;
+  ownerEmail: string | null;
   createdAt: string;
+  newThisWeek: boolean;
+  lastLoginAt: string | null;
   coAdmins: number;
   activeVas: number;
   invitedVas: number;
@@ -18,12 +21,25 @@ type OrgRow = {
 };
 type Detail = {
   org: { id: string; name: string; createdAt: string; clientType: ClientType; hoursThisMonthMs: number };
-  owner: { id: string; name: string; active: boolean } | null;
-  coAdmins: { id: string; name: string; active: boolean }[];
+  owner: { id: string; name: string; active: boolean; email: string | null; lastSignInAt: string | null } | null;
+  coAdmins: { id: string; name: string; active: boolean; email: string | null; lastSignInAt: string | null }[];
   vas: { id: string; name: string; status: string; orgRole: string; since: string; hoursThisMonthMs: number }[];
   tasks: { id: number; name: string; status: string; dueDate: string | null; archived: boolean; assignees: { name: string; status: string | null }[] }[];
 };
 type Person = { id: string; name: string };
+
+function shortDate(iso: string | null): string {
+  return iso ? new Date(iso).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" }) : "never";
+}
+
+function SummaryStat({ value, label }: { value: number; label: string }) {
+  return (
+    <div className="rounded-xl border border-sand bg-white px-4 py-3">
+      <div className="font-serif text-2xl font-bold text-espresso">{value}</div>
+      <div className="mt-0.5 text-[11px] font-semibold text-bark">{label}</div>
+    </div>
+  );
+}
 
 const BADGE = "text-[10px] font-semibold px-2 py-[2px] rounded-full border";
 const STATUS_BADGE: Record<string, string> = {
@@ -65,6 +81,7 @@ export default function AdminClientAccountsTab() {
   const [assignable, setAssignable] = useState<Person[]>([]);
   const [openId, setOpenId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [search, setSearch] = useState("");
 
   const [reloadKey, setReloadKey] = useState(0);
   const loadList = useCallback(() => setReloadKey((k) => k + 1), []);
@@ -90,6 +107,11 @@ export default function AdminClientAccountsTab() {
   }, [reloadKey]);
 
   if (orgs === null) return <div className="h-48 animate-pulse rounded-xl border border-sand bg-white" />;
+
+  const q = search.trim().toLowerCase();
+  const shownOrgs = q
+    ? orgs.filter((o) => [o.name, o.ownerName, o.ownerEmail ?? ""].some((v) => v.toLowerCase().includes(q)))
+    : orgs;
 
   if (openId) {
     return (
@@ -117,13 +139,34 @@ export default function AdminClientAccountsTab() {
         </p>
         <CopyAaoLink />
       </div>
+      {orgs.length > 0 && (
+        <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+          <SummaryStat value={orgs.length} label="Client companies" />
+          <SummaryStat value={orgs.filter((o) => o.clientType === "aao").length} label="AAO" />
+          <SummaryStat value={orgs.filter((o) => o.clientType !== "aao").length} label="Independent" />
+          <SummaryStat
+            value={orgs.filter((o) => o.newThisWeek).length}
+            label="New this week"
+          />
+        </div>
+      )}
+      {orgs.length > 0 && (
+        <input
+          type="text"
+          value={search}
+          onChange={(e) => setSearch(e.target.value)}
+          placeholder="Search company, owner or email…"
+          className="w-full rounded-lg border border-sand px-2 py-1.5 text-xs text-espresso outline-none bg-white"
+        />
+      )}
       {orgs.length === 0 ? (
         <div className="rounded-xl border border-sand bg-white p-6 text-center text-xs text-stone">
           {seesAll ? "No client accounts yet." : "You're not assigned to any client yet."}
         </div>
       ) : (
         <div className="rounded-xl border border-sand bg-white p-4 space-y-1.5">
-          {orgs.map((o) => (
+          {shownOrgs.length === 0 && <p className="py-3 text-center text-xs text-stone">No client matches that search.</p>}
+          {shownOrgs.map((o) => (
             <button
               key={o.id}
               type="button"
@@ -138,7 +181,11 @@ export default function AdminClientAccountsTab() {
                 <span className="text-[11px] font-semibold text-walnut">{hours(o.hoursThisMonthMs)} this month</span>
               </div>
               <div className="text-[11px] text-stone/80">
-                Owner: {o.ownerName} · {o.coAdmins} co-admin{o.coAdmins === 1 ? "" : "s"} · {o.activeVas} VA{o.activeVas === 1 ? "" : "s"}
+                Owner: {o.ownerName}
+                {o.ownerEmail ? ` (${o.ownerEmail})` : ""} · Signed up {shortDate(o.createdAt)} · Last login {shortDate(o.lastLoginAt)}
+              </div>
+              <div className="text-[11px] text-stone/80">
+                {o.coAdmins} co-admin{o.coAdmins === 1 ? "" : "s"} · {o.activeVas} VA{o.activeVas === 1 ? "" : "s"}
                 {o.invitedVas > 0 ? ` (+${o.invitedVas} invited)` : ""}
                 {" · "}
                 {o.assignedAdmins.length > 0 ? `Assigned: ${o.assignedAdmins.map((a) => a.name).join(", ")}` : "No admin assigned"}
@@ -284,13 +331,23 @@ function ClientOrgDetail({
         <div className="space-y-1.5">
           {detail.owner && (
             <div className="flex items-center justify-between gap-2 py-2.5 px-3 rounded-lg border border-sand bg-white">
-              <span className="text-[13px] font-semibold text-espresso">{detail.owner.name}</span>
+              <span>
+                <span className="block text-[13px] font-semibold text-espresso">{detail.owner.name}</span>
+                <span className="block text-[11px] text-stone/80">
+                  {detail.owner.email ?? "—"} · Last login {shortDate(detail.owner.lastSignInAt)}
+                </span>
+              </span>
               <span className={`${BADGE} bg-plum-soft text-plum border-plum/20`}>Owner</span>
             </div>
           )}
           {detail.coAdmins.map((c) => (
             <div key={c.id} className="flex items-center justify-between gap-2 py-2.5 px-3 rounded-lg border border-sand bg-white">
-              <span className="text-[13px] font-semibold text-espresso">{c.name}</span>
+              <span>
+                <span className="block text-[13px] font-semibold text-espresso">{c.name}</span>
+                <span className="block text-[11px] text-stone/80">
+                  {c.email ?? "—"} · Last login {shortDate(c.lastSignInAt)}
+                </span>
+              </span>
               <span className={`${BADGE} ${c.active ? "bg-slate-blue-soft text-slate-blue border-slate-blue/20" : "bg-stone/10 text-stone border-stone/20"}`}>
                 {c.active ? "Co-admin" : "Removed"}
               </span>

@@ -58,6 +58,25 @@ async function hoursByOrg(admin: ReturnType<typeof serviceClient>, orgIds: strin
   return totals;
 }
 
+/** Sign-in email and last login for client logins (auth.users), by profile id.
+ *  Client teams are small, so one lookup per person is fine. */
+async function authInfo(
+  admin: ReturnType<typeof serviceClient>,
+  ids: string[]
+): Promise<Map<string, { email: string | null; lastSignInAt: string | null }>> {
+  const out = new Map<string, { email: string | null; lastSignInAt: string | null }>();
+  await Promise.all(
+    [...new Set(ids)].map(async (id) => {
+      const { data } = await admin.auth.admin.getUserById(id);
+      out.set(id, { email: data.user?.email ?? null, lastSignInAt: data.user?.last_sign_in_at ?? null });
+    })
+  );
+  return out;
+}
+
+const latest = (dates: Array<string | null | undefined>): string | null =>
+  dates.filter((d): d is string => Boolean(d)).sort().at(-1) ?? null;
+
 export async function GET(request: Request) {
   const caller = await requireAgencyAdmin();
   if (caller instanceof Response) return caller;
@@ -100,6 +119,7 @@ export async function GET(request: Request) {
     ? await admin.from("profiles").select("id, full_name, username").in("id", [...new Set([...ownerIds, ...adminIds])])
     : { data: [] as Array<{ id: string; full_name: string | null; username: string | null }> };
   const nameOf = new Map((names ?? []).map((p) => [p.id as string, (p.full_name as string | null) || (p.username as string | null) || "Unknown"]));
+  const auth = await authInfo(admin, [...ownerIds, ...(clientProfiles ?? []).map((p) => p.id as string)]);
 
   // Who the Founder can assign: everyone with admin-panel access (not clients).
   let assignable: Array<{ id: string; name: string }> = [];
@@ -126,7 +146,15 @@ export async function GET(request: Request) {
         name: o.name as string,
         clientType: ((o.client_type as string | null) ?? "independent") as "aao" | "independent",
         ownerName: o.owner_profile_id ? nameOf.get(o.owner_profile_id as string) ?? "Unknown" : "—",
+        ownerEmail: o.owner_profile_id ? auth.get(o.owner_profile_id as string)?.email ?? null : null,
         createdAt: o.created_at as string,
+        newThisWeek: Date.now() - new Date(o.created_at as string).getTime() < 7 * 86400000,
+        // Most recent sign-in by anyone running this client (owner or co-admin).
+        lastLoginAt: latest(
+          [o.owner_profile_id as string | null, ...(clientProfiles ?? []).filter((p) => p.organization_id === oid).map((p) => p.id as string)]
+            .filter((v): v is string => Boolean(v))
+            .map((pid) => auth.get(pid)?.lastSignInAt)
+        ),
         coAdmins: (clientProfiles ?? []).filter((p) => p.organization_id === oid && p.id !== o.owner_profile_id && p.is_active !== false).length,
         activeVas: m.filter((r) => r.status === "active").length,
         invitedVas: m.filter((r) => r.status !== "active").length,
@@ -182,6 +210,10 @@ async function orgDetail(admin: ReturnType<typeof serviceClient>, orgId: string)
   }
 
   const owner = (clients ?? []).find((c) => c.id === org.owner_profile_id);
+  const auth = await authInfo(admin, [
+    ...(org.owner_profile_id ? [org.owner_profile_id as string] : []),
+    ...(clients ?? []).map((c) => c.id as string),
+  ]);
   return {
     org: {
       id: org.id,
@@ -190,10 +222,24 @@ async function orgDetail(admin: ReturnType<typeof serviceClient>, orgId: string)
       clientType: ((org.client_type as string | null) ?? "independent") as "aao" | "independent",
       hoursThisMonthMs: hours[orgId] ?? 0,
     },
-    owner: org.owner_profile_id ? { id: org.owner_profile_id, name: nameOf.get(org.owner_profile_id as string) ?? "Unknown", active: owner?.is_active !== false } : null,
+    owner: org.owner_profile_id
+      ? {
+          id: org.owner_profile_id,
+          name: nameOf.get(org.owner_profile_id as string) ?? "Unknown",
+          active: owner?.is_active !== false,
+          email: auth.get(org.owner_profile_id as string)?.email ?? null,
+          lastSignInAt: auth.get(org.owner_profile_id as string)?.lastSignInAt ?? null,
+        }
+      : null,
     coAdmins: (clients ?? [])
       .filter((c) => c.id !== org.owner_profile_id)
-      .map((c) => ({ id: c.id as string, name: (c.full_name as string | null) || (c.username as string | null) || "Unknown", active: c.is_active !== false })),
+      .map((c) => ({
+        id: c.id as string,
+        name: (c.full_name as string | null) || (c.username as string | null) || "Unknown",
+        active: c.is_active !== false,
+        email: auth.get(c.id as string)?.email ?? null,
+        lastSignInAt: auth.get(c.id as string)?.lastSignInAt ?? null,
+      })),
     vas: (members ?? []).map((m) => ({
       id: m.va_id as string,
       name: nameOf.get(m.va_id as string) ?? "Unknown",
