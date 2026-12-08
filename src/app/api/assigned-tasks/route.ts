@@ -837,7 +837,7 @@ export async function POST(request: Request) {
     // not need a message telling them they just claimed it.
     for (const va_id of va_ids) {
       if (va_id === user.id) continue;
-      await notifyTaskAssigned(va_id, task as { id: number; task_name?: string; account?: string; project?: string; due_date?: string | null });
+      await notifyTaskAssigned(va_id, task as { id: number; task_name?: string; account?: string; project?: string; due_date?: string | null }, user.id);
     }
   }
 

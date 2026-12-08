@@ -32,6 +32,7 @@ const ACTION_PATTERNS: Array<{ bucket: string; re: RegExp; noun: (n: number) => 
   { bucket: "idea", re: /^(.+?) submitted a idea/, noun: (n) => `${n} idea${n === 1 ? "" : "s"}` },
   { bucket: "submission", re: /^(.+?) submitted: /, noun: (n) => `${n} task${n === 1 ? "" : "s"}` },
   { bucket: "comment", re: /^(.+?) commented on /, noun: (n) => `${n} comment${n === 1 ? "" : "s"}` },
+  { bucket: "assigned", re: /^(.+?) assigned you a task: /, noun: (n) => `${n} new task${n === 1 ? "" : "s"}` },
   { bucket: "mention", re: /^(.+?) mentioned you in /, noun: (n) => `${n} place${n === 1 ? "" : "s"}` },
   { bucket: "memo", re: /^(.+?) sent you a memo message/, noun: (n) => `${n} memo message${n === 1 ? "" : "s"}` },
   { bucket: "dm", re: /^(.+?) sent you a message/, noun: (n) => `${n} message${n === 1 ? "" : "s"}` },
