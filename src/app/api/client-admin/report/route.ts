@@ -51,13 +51,21 @@ export async function GET(request: Request) {
       : Promise.resolve({ data: [] as { id: string; full_name: string | null }[] }),
     (async () => {
       const out: { log_id: number; drive_file_id: string | null }[] = [];
+      // Page past Supabase's 1000-row cap — 200 logs can easily carry more
+      // shots than that — and leave out failed-capture markers, which have no
+      // image and aren't screenshots.
       for (let i = 0; i < logIds.length; i += 200) {
-        const { data } = await admin
-          .from("task_screenshots")
-          .select("log_id, drive_file_id")
-          .in("log_id", logIds.slice(i, i + 200))
-          .order("created_at", { ascending: true });
-        out.push(...((data ?? []) as typeof out));
+        for (let from = 0; ; from += 1000) {
+          const { data } = await admin
+            .from("task_screenshots")
+            .select("log_id, drive_file_id")
+            .in("log_id", logIds.slice(i, i + 200))
+            .or("screenshot_type.is.null,screenshot_type.neq.failed")
+            .order("id", { ascending: true })
+            .range(from, from + 999);
+          out.push(...((data ?? []) as typeof out));
+          if (!data || data.length < 1000) break;
+        }
       }
       return out;
     })(),

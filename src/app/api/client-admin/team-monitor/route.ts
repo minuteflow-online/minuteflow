@@ -1,5 +1,6 @@
 import {
   requireClientOrgVaIds,
+  pagedRows,
   serviceClient,
   isResponse,
   orgOwnedLogIds,
@@ -49,18 +50,26 @@ export async function GET(request: Request) {
       admin.from("organization_settings").select("timezone").limit(1).single(),
       admin.from("profiles").select("id, full_name, position").in("id", vaIds),
       admin.from("sessions").select("user_id, clocked_in, active_task").in("user_id", vaIds),
-      admin
-        .from("time_logs")
-        .select("id, user_id, task_name, category, duration_ms, start_time, end_time, form_fill_ms")
-        .in("user_id", vaIds)
-        .gte("start_time", since)
-        .order("start_time", { ascending: false }),
-      admin
-        .from("task_screenshots")
-        .select("id, user_id, drive_file_id, created_at, failure_reason, log_id, submission_id")
-        .in("user_id", vaIds)
-        .gte("created_at", since)
-        .order("created_at", { ascending: false }),
+      pagedRows((from, to) =>
+        admin
+          .from("time_logs")
+          .select("id, user_id, task_name, category, duration_ms, start_time, end_time, form_fill_ms")
+          .in("user_id", vaIds)
+          .gte("start_time", since)
+          .order("start_time", { ascending: false })
+          .order("id", { ascending: false })
+          .range(from, to)
+      ),
+      pagedRows((from, to) =>
+        admin
+          .from("task_screenshots")
+          .select("id, user_id, drive_file_id, created_at, failure_reason, log_id, submission_id")
+          .in("user_id", vaIds)
+          .gte("created_at", since)
+          .order("created_at", { ascending: false })
+          .order("id", { ascending: false })
+          .range(from, to)
+      ),
     ]);
 
   const activeLogIds = (sessions ?? [])

@@ -1,7 +1,7 @@
 "use client";
 
 import { isBillableCategory } from "@/lib/billable";
-import { Suspense, useState, useEffect, useRef, useCallback } from "react";
+import { Suspense, useState, useEffect, useRef, useCallback, useMemo } from "react";
 import { createClient } from "@/lib/supabase/client";
 import { useSession, type SessionActions } from "@/contexts/SessionContext";
 import { type SessionState } from "@/components/SessionBanner";
@@ -24,7 +24,7 @@ import VAPerformanceMetrics from "@/components/VAPerformanceMetrics";
 import OrgInviteBanner from "@/components/OrgInviteBanner";
 import { useScreenCaptureCtx } from "@/contexts/ScreenCaptureProvider";
 import { getTodayBoundsInTimezone, countWords, isDuplicateActiveLogError } from "@/lib/utils";
-import { fetchScreenshotsForLogs, groupScreenshotsByLog } from "@/lib/screenshots";
+import { fetchScreenshotsForLogs, groupScreenshotsByLog, mergeScreenshotsByLog } from "@/lib/screenshots";
 import { setAssignedTaskStatus } from "@/lib/assignedTaskStatus";
 import { syncTaskDetailFromMemo } from "@/lib/syncTaskDetailFromMemo";
 import { todoLabel, type TaskTodo } from "@/lib/taskTodos";
@@ -254,12 +254,25 @@ export default function DashboardPage() {
   // Mirror of timeLogs for the screenshot poller, which scopes its fetch to the
   // logs currently on screen without restarting the interval on every log change.
   const timeLogsRef = useRef<TimeLog[]>([]);
+  // Newest screenshot id on screen, so the 15s poll only fetches what's new.
+  const maxShotIdRef = useRef(0);
   useEffect(() => {
     timeLogsRef.current = timeLogs;
   }, [timeLogs]);
+  useEffect(() => {
+    let max = 0;
+    Object.values(screenshots).forEach((list) => list.forEach((ss) => { if (ss.id > max) max = ss.id; }));
+    maxShotIdRef.current = max;
+  }, [screenshots]);
 
   // Role
   const [role, setRole] = useState<UserRole>("va");
+  // Stable list for the Activity Log: a fresh .filter() on every render made
+  // its data effects (edit history, revision badges) refetch on every tick.
+  const activityLogs = useMemo(
+    () => (role === "va" ? timeLogs.filter((l) => l.user_id === userId) : timeLogs),
+    [role, timeLogs, userId]
+  );
 
   // Live session rejoin
   const [liveSessionData, setLiveSessionData] = useState<TimeLog | null>(null);
@@ -773,11 +786,15 @@ export default function DashboardPage() {
   // the refresh for them meant a shot taken after page load never appeared.
   useEffect(() => {
     if (!userId) return;
+    // Only asks for shots newer than the newest one already on screen, and
+    // skips the check while the tab is in the background (VAs keep this tab
+    // open all day behind their work) — it catches up on the next tick.
     const interval = setInterval(async () => {
+      if (typeof document !== "undefined" && document.hidden) return;
       const logIds = timeLogsRef.current.map((l) => l.id);
       if (logIds.length === 0) return;
-      const shots = await fetchScreenshotsForLogs(supabase, logIds);
-      setScreenshots(groupScreenshotsByLog(shots));
+      const shots = await fetchScreenshotsForLogs(supabase, logIds, maxShotIdRef.current);
+      if (shots.length > 0) setScreenshots((prev) => mergeScreenshotsByLog(prev, shots));
     }, 15000);
     return () => clearInterval(interval);
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -3965,7 +3982,7 @@ export default function DashboardPage() {
 
       {/* Activity Log — VAs see only their own entries */}
       <ActivityLog
-        logs={role === "va" ? timeLogs.filter((l) => l.user_id === userId) : timeLogs}
+        logs={activityLogs}
         screenshots={screenshots}
         onAddScreenshot={captureScreenshot}
         role={role}

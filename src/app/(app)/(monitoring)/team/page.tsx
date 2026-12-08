@@ -603,27 +603,36 @@ export default function TeamPage() {
     if (isToday) {
       const interval = setInterval(fetchTeamData, 30000);
 
+      // Every clocked-in VA writes a sessions heartbeat each minute, so a
+      // reload per realtime event meant a full team refetch every few seconds.
+      // Fold bursts of events into one reload.
+      let pending: ReturnType<typeof setTimeout> | null = null;
+      const scheduleFetch = () => {
+        if (pending) return;
+        pending = setTimeout(() => {
+          pending = null;
+          fetchTeamData();
+        }, 5000);
+      };
+
       const supabase = createClient();
       const channel = supabase
         .channel("team-sessions")
         .on(
           "postgres_changes",
           { event: "*", schema: "public", table: "sessions" },
-          () => {
-            fetchTeamData();
-          }
+          scheduleFetch
         )
         .on(
           "postgres_changes",
           { event: "*", schema: "public", table: "profiles" },
-          () => {
-            fetchTeamData();
-          }
+          scheduleFetch
         )
         .subscribe();
 
       return () => {
         clearInterval(interval);
+        if (pending) clearTimeout(pending);
         supabase.removeChannel(channel);
       };
     }

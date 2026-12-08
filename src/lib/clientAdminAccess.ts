@@ -66,6 +66,25 @@ export function isResponse(x: unknown): x is Response {
 type AdminClient = ReturnType<typeof serviceClient>;
 
 /**
+ * Every row of a query, paged past Supabase's 1000-row response cap. A week or
+ * month of a team's logs or screenshots passes 1000 quickly, and a single
+ * request silently drops the rest. `page(from, to)` must apply `.range(from, to)`
+ * to a query with a stable order.
+ */
+export async function pagedRows<T>(
+  page: (from: number, to: number) => PromiseLike<{ data: T[] | null }>
+): Promise<{ data: T[] }> {
+  const out: T[] = [];
+  for (let from = 0; from < 100_000; from += 1000) {
+    const { data } = await page(from, from + 999);
+    if (!data) break;
+    out.push(...data);
+    if (data.length < 1000) break;
+  }
+  return { data: out };
+}
+
+/**
  * Being in a client's org does NOT open up a VA's whole history to that
  * client — most of their time is usually agency work, or another client's.
  * A client only ever sees work done *for their org*: a time log tagged with

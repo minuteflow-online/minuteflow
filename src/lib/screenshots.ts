@@ -20,7 +20,9 @@ const LOG_ID_CHUNK = 100;
  */
 export async function fetchScreenshotsForLogs(
   supabase: SupabaseBrowserClient,
-  logIds: number[]
+  logIds: number[],
+  /** Only rows with an id above this — for polling just what's new. */
+  afterId?: number
 ): Promise<TaskScreenshot[]> {
   const ids = Array.from(new Set(logIds));
   if (ids.length === 0) return [];
@@ -31,10 +33,9 @@ export async function fetchScreenshotsForLogs(
     const chunk = ids.slice(i, i + LOG_ID_CHUNK);
 
     for (let from = 0; ; from += PAGE_SIZE) {
-      const { data, error } = await supabase
-        .from("task_screenshots")
-        .select("*")
-        .in("log_id", chunk)
+      let query = supabase.from("task_screenshots").select("*").in("log_id", chunk);
+      if (afterId !== undefined) query = query.gt("id", afterId);
+      const { data, error } = await query
         .order("id", { ascending: true })
         .range(from, from + PAGE_SIZE - 1);
 
@@ -141,6 +142,22 @@ export function explainScreenshotReason(reason: string | null | undefined): stri
 }
 
 /** Group a flat screenshot list by log_id, the shape the log tables render from. */
+/** Adds new screenshots into an existing by-log map, skipping ids already there. */
+export function mergeScreenshotsByLog(
+  prev: Record<number, TaskScreenshot[]>,
+  added: TaskScreenshot[]
+): Record<number, TaskScreenshot[]> {
+  if (added.length === 0) return prev;
+  const next = { ...prev };
+  added.forEach((ss) => {
+    if (ss.log_id === null) return;
+    const list = next[ss.log_id] ?? [];
+    if (list.some((x) => x.id === ss.id)) return;
+    next[ss.log_id] = [...list, ss];
+  });
+  return next;
+}
+
 export function groupScreenshotsByLog(
   screenshots: TaskScreenshot[]
 ): Record<number, TaskScreenshot[]> {
