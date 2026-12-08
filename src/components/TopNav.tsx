@@ -463,7 +463,7 @@ export default function TopNav({ user }: TopNavProps) {
   return (
     <>
       <header className="sticky top-0 z-50 border-b border-sand bg-white">
-        <div className="mx-auto flex h-14 max-w-7xl items-center justify-between px-6">
+        <div className="mx-auto flex h-14 max-w-7xl items-center justify-between gap-3 px-4 xl:px-6">
           {/* Left: Brand, with the clock tucked underneath it */}
           <div className="flex flex-col items-start gap-0.5">
             <Link href="/dashboard" className="flex items-center gap-1">
@@ -483,7 +483,7 @@ export default function TopNav({ user }: TopNavProps) {
                 <Link
                   key={item.href}
                   href={item.href}
-                  className={`rounded-md px-3 py-1.5 text-sm font-medium transition-colors ${
+                  className={`whitespace-nowrap rounded-md px-1.5 py-1.5 text-[13px] font-medium transition-colors xl:px-3 xl:text-sm ${
                     isActive
                       ? "bg-terracotta-soft text-terracotta"
                       : "text-bark hover:bg-parchment hover:text-espresso"
@@ -498,7 +498,7 @@ export default function TopNav({ user }: TopNavProps) {
             {hasAdminPanelAccess(user) && (
               <Link
                 href="/clients"
-                className={`rounded-md px-3 py-1.5 text-sm font-medium transition-colors ${
+                className={`whitespace-nowrap rounded-md px-1.5 py-1.5 text-[13px] font-medium transition-colors xl:px-3 xl:text-sm ${
                   pathname.startsWith("/clients")
                     ? "bg-terracotta-soft text-terracotta"
                     : "text-bark hover:bg-parchment hover:text-espresso"
@@ -510,7 +510,7 @@ export default function TopNav({ user }: TopNavProps) {
             {(hasBroadAdminAccess(user) || (user.admin_permissions?.length ?? 0) > 0) && (
               <Link
                 href="/admin"
-                className={`rounded-md px-3 py-1.5 text-sm font-medium transition-colors ${
+                className={`whitespace-nowrap rounded-md px-1.5 py-1.5 text-[13px] font-medium transition-colors xl:px-3 xl:text-sm ${
                   pathname.startsWith("/admin")
                     ? "bg-terracotta-soft text-terracotta"
                     : "text-bark hover:bg-parchment hover:text-espresso"
@@ -522,7 +522,7 @@ export default function TopNav({ user }: TopNavProps) {
           </nav>
 
           {/* Right: Report button, user chip (dropdown: upload photo, log out) */}
-          <div className="flex items-center gap-3">
+          <div className="flex items-center gap-2 xl:gap-3">
             <button
               type="button"
               onClick={() => setShowReportModal(true)}
@@ -530,7 +530,9 @@ export default function TopNav({ user }: TopNavProps) {
               className="flex cursor-pointer items-center gap-1.5 rounded-full border border-terracotta/30 bg-terracotta-soft px-3 py-1.5 text-[11px] font-semibold text-terracotta transition-colors hover:bg-terracotta hover:text-white"
             >
               <BugIcon className="h-3.5 w-3.5 shrink-0" />
-              <span className="hidden sm:inline">Report Bug / Idea</span>
+              {/* Icon only below xl — with six admin tabs the label pushed the
+                  bar off-screen on laptop-width windows (title still explains it). */}
+              <span className="hidden whitespace-nowrap xl:inline">Report Bug / Idea</span>
             </button>
 
             <div className="relative flex items-center gap-2 rounded-full bg-parchment py-1 pl-1 pr-3">
@@ -545,7 +547,7 @@ export default function TopNav({ user }: TopNavProps) {
                 onClick={() => setShowUserMenu((o) => !o)}
                 className="flex cursor-pointer items-center gap-1.5"
               >
-                <div className="hidden sm:block text-left">
+                <div className="hidden lg:block text-left whitespace-nowrap">
                   <p className="text-xs font-medium text-espresso leading-tight">
                     {user.full_name}
                   </p>

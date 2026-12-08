@@ -381,6 +381,10 @@ export default function TimeLogPage() {
   /* ── Fetch data ────────────────────────────────────────── */
 
   const fetchLogs = useCallback(async () => {
+    // Wait until we know who's signed in — a VA's query filters on their own
+    // id, and running it first sent user_id=eq.(blank), which the database
+    // rejects (400). The effect below re-runs once the id arrives.
+    if (!currentUserId) return;
     setLoading(true);
     const supabase = createClient();
 
@@ -467,7 +471,7 @@ export default function TimeLogPage() {
     }
 
     setLoading(false);
-  }, [viewMode, anchorDate, rangeStart, rangeEnd, fromDay, toDay, isAdminOrManager, selectedVA]);
+  }, [viewMode, anchorDate, rangeStart, rangeEnd, fromDay, toDay, isAdminOrManager, selectedVA, currentUserId]);
 
   useEffect(() => {
     fetchLogs();
