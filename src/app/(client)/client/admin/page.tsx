@@ -15,6 +15,7 @@ import ClientResourcesPanel from "@/components/ClientResourcesPanel";
 import ClientVaRequestsPanel from "@/components/ClientVaRequestsPanel";
 import ClientVaFeedbackPanel from "@/components/ClientVaFeedbackPanel";
 import ClientTaskBankPanel from "@/components/ClientTaskBankPanel";
+import ClientTeamPerformance from "@/components/ClientTeamPerformance";
 import { getTimezoneAbbr } from "@/lib/utils";
 
 /*
@@ -324,18 +325,38 @@ function ClientAdminPanel({ initialTab }: { initialTab: ClientAdminTab }) {
               <h1 className="font-serif text-2xl font-bold text-espresso">{TABS[activeTab].label}</h1>
               <p className="mt-0.5 text-[13px] text-bark">{TABS[activeTab].subtitle}</p>
             </div>
-            <button
-              onClick={() => setRefreshKey((k) => k + 1)}
-              className="px-3 py-1.5 rounded-lg border border-sand bg-white text-[11px] font-semibold text-walnut hover:border-terracotta hover:text-terracotta transition-colors"
-            >
-              ↻ Refresh
-            </button>
+            {/* Overview: Capture All Now, like staff (its Refresh sits in the Live Team Monitor card). */}
+            {activeTab === "overview" ? (
+              <CaptureAllNow onDone={() => setRefreshKey((k) => k + 1)} />
+            ) : (
+              <button
+                onClick={() => setRefreshKey((k) => k + 1)}
+                className="px-3 py-1.5 rounded-lg border border-sand bg-white text-[11px] font-semibold text-walnut hover:border-terracotta hover:text-terracotta transition-colors"
+              >
+                ↻ Refresh
+              </button>
+            )}
           </div>
 
           {activeTab === "overview" && (
             <div className="space-y-6">
               <ClientAdminOverview refreshKey={refreshKey} />
-              <ClientLiveTeamMonitor key={refreshKey} />
+              {/* Same framing as the staff Overview's Live Team Monitor */}
+              <div className="rounded-xl border border-sand bg-white">
+                <div className="flex items-center justify-between border-b border-parchment px-5 py-4">
+                  <h2 className="text-sm font-bold text-espresso">Live Team Monitor</h2>
+                  <button
+                    onClick={() => setRefreshKey((k) => k + 1)}
+                    className="rounded-md bg-sand px-3 py-1 text-[11px] font-medium text-espresso hover:bg-parchment transition-colors"
+                  >
+                    ↻ Refresh
+                  </button>
+                </div>
+                <div className="p-4">
+                  <ClientLiveTeamMonitor key={refreshKey} />
+                </div>
+              </div>
+              <ClientTeamPerformance key={`perf-${refreshKey}`} />
             </div>
           )}
           {activeTab === "screenshots" && <ClientScreenshotsPanel key={refreshKey} />}
@@ -355,5 +376,47 @@ function ClientAdminPanel({ initialTab }: { initialTab: ClientAdminTab }) {
         </div>
       </div>
     </div>
+  );
+}
+
+/** Staff Overview's "Capture All Now", for this client: a screenshot from every
+ *  VA who is working on this client's task right now (others are skipped —
+ *  the capture route refuses them anyway). */
+function CaptureAllNow({ onDone }: { onDone: () => void }) {
+  const [busy, setBusy] = useState(false);
+  const [msg, setMsg] = useState<string | null>(null);
+  const run = async () => {
+    setBusy(true);
+    setMsg(null);
+    try {
+      const res = await fetch("/api/client-admin/team-monitor", { cache: "no-store" });
+      const d = (await res.json().catch(() => ({}))) as { members?: { profile: { id: string }; status: string; workingForOrg?: boolean }[] };
+      const targets = (d.members ?? []).filter((m) => m.status === "live" && m.workingForOrg);
+      await Promise.all(
+        targets.map((m) =>
+          fetch("/api/client-admin/capture-now", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ targetUserId: m.profile.id }),
+          })
+        )
+      );
+      setMsg(targets.length ? `Requested from ${targets.length} VA${targets.length === 1 ? "" : "s"}.` : "Nobody is on your work right now.");
+      onDone();
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <span className="flex items-center gap-2">
+      {msg && <span className="text-[11px] text-stone">{msg}</span>}
+      <button
+        onClick={run}
+        disabled={busy}
+        className="rounded-lg bg-terracotta px-4 py-2 text-[13px] font-semibold text-white transition-all hover:bg-[#a85840] disabled:opacity-50"
+      >
+        {busy ? "Capturing…" : "Capture All Now"}
+      </button>
+    </span>
   );
 }
