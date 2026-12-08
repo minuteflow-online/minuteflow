@@ -24,6 +24,8 @@ type ReportType = "bug" | "feature";
 type ReportStatus = "submitted" | "testing" | "fixed" | "dismissed";
 
 interface BugReport {
+  /** Set when a client (employer) login filed it — the company's name. */
+  client_company?: string;
   id: number;
   user_id: string;
   username: string;
@@ -404,6 +406,11 @@ export default function BugReportsAdminTab({
                     <span className="text-[11px] text-bark">
                       {report.full_name || report.username || "Unknown"}
                     </span>
+                    {report.client_company && (
+                      <span className="shrink-0 rounded-full border border-clay-rose/20 bg-clay-rose-soft px-1.5 py-[1px] text-[9px] font-semibold text-clay-rose">
+                        Client · {report.client_company}
+                      </span>
+                    )}
                     <span className="text-[10px] text-stone">{formatWhen(report.created_at)}</span>
                     <span
                       className={`ml-auto rounded-full border px-2 py-[1px] text-[9px] font-semibold capitalize ${STATUS_STYLES[report.status]}`}

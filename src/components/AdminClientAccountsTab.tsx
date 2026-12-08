@@ -13,6 +13,8 @@ type OrgRow = {
   createdAt: string;
   newThisWeek: boolean;
   lastLoginAt: string | null;
+  lastWorkAt: string | null;
+  activity: Activity;
   coAdmins: number;
   activeVas: number;
   invitedVas: number;
@@ -21,12 +23,20 @@ type OrgRow = {
 };
 type Detail = {
   org: { id: string; name: string; createdAt: string; clientType: ClientType; hoursThisMonthMs: number };
-  owner: { id: string; name: string; active: boolean; email: string | null; lastSignInAt: string | null } | null;
-  coAdmins: { id: string; name: string; active: boolean; email: string | null; lastSignInAt: string | null }[];
+  owner: ClientLogin | null;
+  coAdmins: ClientLogin[];
   vas: { id: string; name: string; status: string; orgRole: string; since: string; hoursThisMonthMs: number }[];
   tasks: { id: number; name: string; status: string; dueDate: string | null; archived: boolean; assignees: { name: string; status: string | null }[] }[];
 };
 type Person = { id: string; name: string };
+type Activity = "active" | "quiet" | "never";
+type ClientLogin = { id: string; name: string; active: boolean; email: string | null; lastSignInAt: string | null; confirmed: boolean };
+
+const ACTIVITY_BADGE: Record<Activity, { cls: string; label: string }> = {
+  active: { cls: "bg-sage-soft text-sage border-sage/20", label: "Active" },
+  quiet: { cls: "bg-amber-soft text-amber border-amber-200", label: "Quiet" },
+  never: { cls: "bg-stone/10 text-stone border-stone/20", label: "Never used" },
+};
 
 function shortDate(iso: string | null): string {
   return iso ? new Date(iso).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" }) : "never";
@@ -82,6 +92,7 @@ export default function AdminClientAccountsTab() {
   const [openId, setOpenId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [search, setSearch] = useState("");
+  const [activityFilter, setActivityFilter] = useState<Activity | "all">("all");
 
   const [reloadKey, setReloadKey] = useState(0);
   const loadList = useCallback(() => setReloadKey((k) => k + 1), []);
@@ -109,9 +120,11 @@ export default function AdminClientAccountsTab() {
   if (orgs === null) return <div className="h-48 animate-pulse rounded-xl border border-sand bg-white" />;
 
   const q = search.trim().toLowerCase();
-  const shownOrgs = q
-    ? orgs.filter((o) => [o.name, o.ownerName, o.ownerEmail ?? ""].some((v) => v.toLowerCase().includes(q)))
-    : orgs;
+  const shownOrgs = orgs.filter(
+    (o) =>
+      (activityFilter === "all" || o.activity === activityFilter) &&
+      (!q || [o.name, o.ownerName, o.ownerEmail ?? ""].some((v) => v.toLowerCase().includes(q)))
+  );
 
   if (openId) {
     return (
@@ -142,8 +155,8 @@ export default function AdminClientAccountsTab() {
       {orgs.length > 0 && (
         <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
           <SummaryStat value={orgs.length} label="Client companies" />
+          <SummaryStat value={orgs.filter((o) => o.activity === "active").length} label="Active (last 14 days)" />
           <SummaryStat value={orgs.filter((o) => o.clientType === "aao").length} label="AAO" />
-          <SummaryStat value={orgs.filter((o) => o.clientType !== "aao").length} label="Independent" />
           <SummaryStat
             value={orgs.filter((o) => o.newThisWeek).length}
             label="New this week"
@@ -151,13 +164,29 @@ export default function AdminClientAccountsTab() {
         </div>
       )}
       {orgs.length > 0 && (
-        <input
-          type="text"
-          value={search}
-          onChange={(e) => setSearch(e.target.value)}
-          placeholder="Search company, owner or email…"
-          className="w-full rounded-lg border border-sand px-2 py-1.5 text-xs text-espresso outline-none bg-white"
-        />
+        <div className="flex flex-wrap items-center gap-2">
+          <div className="flex gap-1.5">
+            {(["all", "active", "quiet", "never"] as const).map((a) => (
+              <button
+                key={a}
+                type="button"
+                onClick={() => setActivityFilter(a)}
+                className={`px-3 py-1 rounded-lg text-[10px] font-semibold transition-colors ${
+                  activityFilter === a ? "bg-sage text-white" : "bg-stone/10 text-stone hover:bg-stone/20"
+                }`}
+              >
+                {a === "all" ? "All" : ACTIVITY_BADGE[a].label}
+              </button>
+            ))}
+          </div>
+          <input
+            type="text"
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+            placeholder="Search company, owner or email…"
+            className="flex-1 min-w-[200px] rounded-lg border border-sand px-2 py-1.5 text-xs text-espresso outline-none bg-white"
+          />
+        </div>
       )}
       {orgs.length === 0 ? (
         <div className="rounded-xl border border-sand bg-white p-6 text-center text-xs text-stone">
@@ -177,12 +206,13 @@ export default function AdminClientAccountsTab() {
                 <span className="flex items-center gap-2 text-[13px] font-semibold text-espresso leading-tight">
                   {o.name}
                   <TypeBadge type={o.clientType} />
+                  <span className={`${BADGE} ${ACTIVITY_BADGE[o.activity].cls}`}>{ACTIVITY_BADGE[o.activity].label}</span>
                 </span>
                 <span className="text-[11px] font-semibold text-walnut">{hours(o.hoursThisMonthMs)} this month</span>
               </div>
               <div className="text-[11px] text-stone/80">
                 Owner: {o.ownerName}
-                {o.ownerEmail ? ` (${o.ownerEmail})` : ""} · Signed up {shortDate(o.createdAt)} · Last login {shortDate(o.lastLoginAt)}
+                {o.ownerEmail ? ` (${o.ownerEmail})` : ""} · Signed up {shortDate(o.createdAt)} · Last login {shortDate(o.lastLoginAt)} · Last VA work {shortDate(o.lastWorkAt)}
               </div>
               <div className="text-[11px] text-stone/80">
                 {o.coAdmins} co-admin{o.coAdmins === 1 ? "" : "s"} · {o.activeVas} VA{o.activeVas === 1 ? "" : "s"}
@@ -336,6 +366,7 @@ function ClientOrgDetail({
                 <span className="block text-[11px] text-stone/80">
                   {detail.owner.email ?? "—"} · Last login {shortDate(detail.owner.lastSignInAt)}
                 </span>
+                <SupportButtons orgId={orgId} login={detail.owner} />
               </span>
               <span className={`${BADGE} bg-plum-soft text-plum border-plum/20`}>Owner</span>
             </div>
@@ -347,6 +378,7 @@ function ClientOrgDetail({
                 <span className="block text-[11px] text-stone/80">
                   {c.email ?? "—"} · Last login {shortDate(c.lastSignInAt)}
                 </span>
+                <SupportButtons orgId={orgId} login={c} />
               </span>
               <span className={`${BADGE} ${c.active ? "bg-slate-blue-soft text-slate-blue border-slate-blue/20" : "bg-stone/10 text-stone border-stone/20"}`}>
                 {c.active ? "Co-admin" : "Removed"}
@@ -525,5 +557,53 @@ function CopyAaoLink() {
     >
       {copied ? "Copied!" : "Copy AAO signup link"}
     </button>
+  );
+}
+
+/** Help a client who can't get in: email them a password reset, or resend the
+ *  "Confirm my email" email if they never confirmed. */
+function SupportButtons({ orgId, login }: { orgId: string; login: ClientLogin }) {
+  const [busy, setBusy] = useState<string | null>(null);
+  const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
+  const run = async (action: "send_reset" | "resend_confirmation") => {
+    setBusy(action);
+    setMsg(null);
+    const res = await fetch("/api/admin/client-orgs", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ action, orgId, profileId: login.id }),
+    });
+    const d = await res.json().catch(() => ({}));
+    setBusy(null);
+    setMsg({ ok: res.ok, text: d.message || d.error || (res.ok ? "Done." : "Something went wrong.") });
+  };
+  if (!login.email) return null;
+  return (
+    <span className="mt-1.5 flex flex-wrap items-center gap-1.5">
+      {!login.confirmed && (
+        <span className="text-[10px] font-semibold px-2 py-[2px] rounded-full border bg-amber-soft text-amber border-amber-200">
+          Email not confirmed
+        </span>
+      )}
+      <button
+        type="button"
+        onClick={() => run("send_reset")}
+        disabled={busy !== null}
+        className="px-2 py-0.5 rounded-lg text-[10px] font-semibold bg-stone/10 text-stone hover:bg-stone/20 transition-colors disabled:opacity-50"
+      >
+        {busy === "send_reset" ? "Sending…" : "Send password reset"}
+      </button>
+      {!login.confirmed && (
+        <button
+          type="button"
+          onClick={() => run("resend_confirmation")}
+          disabled={busy !== null}
+          className="px-2 py-0.5 rounded-lg text-[10px] font-semibold bg-stone/10 text-stone hover:bg-stone/20 transition-colors disabled:opacity-50"
+        >
+          {busy === "resend_confirmation" ? "Sending…" : "Resend confirmation"}
+        </button>
+      )}
+      {msg && <span className={`text-[10px] font-medium ${msg.ok ? "text-sage" : "text-terracotta"}`}>{msg.text}</span>}
+    </span>
   );
 }

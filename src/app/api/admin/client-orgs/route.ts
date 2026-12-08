@@ -1,6 +1,10 @@
 import { createClient } from "@/lib/supabase/server";
 import { serviceClient, unassignOpenOrgTasks } from "@/lib/clientAdminAccess";
 import { hasAdminPanelAccess, hasFinancialAccess } from "@/lib/financialAccess";
+import { sendResendEmailAlways } from "@/lib/sendEmail";
+
+const SITE_URL = process.env.NEXT_PUBLIC_SITE_URL || "https://minuteflow.click";
+const QUIET_AFTER_DAYS = 14;
 
 export const dynamic = "force-dynamic";
 
@@ -63,12 +67,16 @@ async function hoursByOrg(admin: ReturnType<typeof serviceClient>, orgIds: strin
 async function authInfo(
   admin: ReturnType<typeof serviceClient>,
   ids: string[]
-): Promise<Map<string, { email: string | null; lastSignInAt: string | null }>> {
-  const out = new Map<string, { email: string | null; lastSignInAt: string | null }>();
+): Promise<Map<string, { email: string | null; lastSignInAt: string | null; confirmed: boolean }>> {
+  const out = new Map<string, { email: string | null; lastSignInAt: string | null; confirmed: boolean }>();
   await Promise.all(
     [...new Set(ids)].map(async (id) => {
       const { data } = await admin.auth.admin.getUserById(id);
-      out.set(id, { email: data.user?.email ?? null, lastSignInAt: data.user?.last_sign_in_at ?? null });
+      out.set(id, {
+        email: data.user?.email ?? null,
+        lastSignInAt: data.user?.last_sign_in_at ?? null,
+        confirmed: Boolean(data.user?.email_confirmed_at),
+      });
     })
   );
   return out;
@@ -120,6 +128,22 @@ export async function GET(request: Request) {
     : { data: [] as Array<{ id: string; full_name: string | null; username: string | null }> };
   const nameOf = new Map((names ?? []).map((p) => [p.id as string, (p.full_name as string | null) || (p.username as string | null) || "Unknown"]));
   const auth = await authInfo(admin, [...ownerIds, ...(clientProfiles ?? []).map((p) => p.id as string)]);
+  // Latest VA work logged for each client — with logins, what "active" means.
+  const lastWork = new Map<string, string>();
+  await Promise.all(
+    orgIds.map(async (oid) => {
+      const { data: log } = await admin
+        .from("time_logs")
+        .select("start_time")
+        .eq("organization_id", oid)
+        .is("deleted_at", null)
+        .order("start_time", { ascending: false })
+        .limit(1)
+        .maybeSingle();
+      if (log?.start_time) lastWork.set(oid, log.start_time as string);
+    })
+  );
+  const quietCutoff = Date.now() - QUIET_AFTER_DAYS * 86400000;
 
   // Who the Founder can assign: everyone with admin-panel access (not clients).
   let assignable: Array<{ id: string; name: string }> = [];
@@ -155,6 +179,19 @@ export async function GET(request: Request) {
             .filter((v): v is string => Boolean(v))
             .map((pid) => auth.get(pid)?.lastSignInAt)
         ),
+        lastWorkAt: lastWork.get(oid) ?? null,
+        // Active: a client login or VA work in the last 14 days. Quiet: some,
+        // but older. Never used: no login and no VA work at all.
+        activity: (() => {
+          const last = latest([
+            lastWork.get(oid),
+            ...[o.owner_profile_id as string | null, ...(clientProfiles ?? []).filter((p) => p.organization_id === oid).map((p) => p.id as string)]
+              .filter((v): v is string => Boolean(v))
+              .map((pid) => auth.get(pid)?.lastSignInAt),
+          ]);
+          if (!last) return "never" as const;
+          return new Date(last).getTime() >= quietCutoff ? ("active" as const) : ("quiet" as const);
+        })(),
         coAdmins: (clientProfiles ?? []).filter((p) => p.organization_id === oid && p.id !== o.owner_profile_id && p.is_active !== false).length,
         activeVas: m.filter((r) => r.status === "active").length,
         invitedVas: m.filter((r) => r.status !== "active").length,
@@ -229,6 +266,7 @@ async function orgDetail(admin: ReturnType<typeof serviceClient>, orgId: string)
           active: owner?.is_active !== false,
           email: auth.get(org.owner_profile_id as string)?.email ?? null,
           lastSignInAt: auth.get(org.owner_profile_id as string)?.lastSignInAt ?? null,
+          confirmed: auth.get(org.owner_profile_id as string)?.confirmed ?? false,
         }
       : null,
     coAdmins: (clients ?? [])
@@ -239,6 +277,7 @@ async function orgDetail(admin: ReturnType<typeof serviceClient>, orgId: string)
         active: c.is_active !== false,
         email: auth.get(c.id as string)?.email ?? null,
         lastSignInAt: auth.get(c.id as string)?.lastSignInAt ?? null,
+        confirmed: auth.get(c.id as string)?.confirmed ?? false,
       })),
     vas: (members ?? []).map((m) => ({
       id: m.va_id as string,
@@ -302,10 +341,75 @@ export async function PATCH(request: Request) {
 export async function POST(request: Request) {
   const caller = await requireAgencyAdmin();
   if (caller instanceof Response) return caller;
-  const body = (await request.json().catch(() => null)) as { action?: unknown; orgId?: unknown; vaId?: unknown; clientType?: unknown } | null;
+  const body = (await request.json().catch(() => null)) as { action?: unknown; orgId?: unknown; vaId?: unknown; clientType?: unknown; profileId?: unknown } | null;
   const action = body?.action;
   const orgId = typeof body?.orgId === "string" ? body.orgId : "";
   const vaId = typeof body?.vaId === "string" ? body.vaId : "";
+
+  // Support tools for one client login of a client the caller can see:
+  //   send_reset          → email them a password-reset link
+  //   resend_confirmation → resend the "Confirm my email" email (unconfirmed only)
+  if (action === "send_reset" || action === "resend_confirmation") {
+    const profileId = typeof body?.profileId === "string" ? body.profileId : "";
+    if (!orgId || !profileId) return Response.json({ error: "orgId and profileId are required" }, { status: 400 });
+    const admin = serviceClient();
+    const allowed = await visibleOrgIds(admin, caller);
+    if (allowed && !allowed.includes(orgId)) return Response.json({ error: "Not found" }, { status: 404 });
+
+    // Only someone who runs this client: its owner or one of its client logins.
+    const [{ data: org }, { data: person }] = await Promise.all([
+      admin.from("organizations").select("owner_profile_id").eq("id", orgId).maybeSingle(),
+      admin.from("profiles").select("role, organization_id").eq("id", profileId).maybeSingle(),
+    ]);
+    const runsThisClient =
+      org?.owner_profile_id === profileId || (person?.role === "client" && person.organization_id === orgId);
+    if (!runsThisClient) return Response.json({ error: "Not found" }, { status: 404 });
+
+    const { data: authUser } = await admin.auth.admin.getUserById(profileId);
+    const email = authUser.user?.email;
+    if (!email) return Response.json({ error: "That login has no email address." }, { status: 400 });
+
+    if (action === "resend_confirmation") {
+      if (authUser.user?.email_confirmed_at) {
+        return Response.json({ success: true, message: `${email} is already confirmed — they can sign in now.` });
+      }
+      const { error } = await admin.auth.resend({
+        type: "signup",
+        email,
+        options: { emailRedirectTo: `${SITE_URL}/login?confirmed=1` },
+      });
+      if (error) return Response.json({ error: error.message }, { status: 400 });
+      return Response.json({ success: true, message: `Confirmation email sent again to ${email}.` });
+    }
+
+    // send_reset: same link and email as the self-service "Forgot password?".
+    const { data: link, error: linkError } = await admin.auth.admin.generateLink({
+      type: "recovery",
+      email,
+      options: { redirectTo: `${SITE_URL}/auth/confirm` },
+    });
+    const hashed = link?.properties?.hashed_token;
+    if (linkError || !hashed) return Response.json({ error: linkError?.message || "Couldn't create a reset link." }, { status: 400 });
+    const resetLink = `${SITE_URL}/auth/confirm?token_hash=${hashed}&type=recovery`;
+    if (!process.env.RESEND_API_KEY) {
+      return Response.json({ error: "Email sending isn't set up on this server." }, { status: 503 });
+    }
+    const res = await sendResendEmailAlways(
+      {
+        method: "POST",
+        headers: { Authorization: `Bearer ${process.env.RESEND_API_KEY}`, "Content-Type": "application/json" },
+        body: JSON.stringify({
+          from: "MinuteFlow <noreply@minuteflow.click>",
+          to: [email],
+          subject: "Reset your MinuteFlow password",
+          html: clientResetEmail(resetLink),
+        }),
+      },
+      { type: "password_reset", label: email, sublabel: "Client support" }
+    );
+    if (!res.ok) return Response.json({ error: "The reset link was made but the email didn't send." }, { status: 500 });
+    return Response.json({ success: true, message: `Password reset email sent to ${email}.` });
+  }
 
   // set_type: correct whether a client is AAO (no payroll access) or
   // independent — e.g. someone from AAO who signed up without the AAO link.
@@ -369,4 +473,34 @@ export async function POST(request: Request) {
     success: true,
     message: unassigned > 0 ? `Removed, and taken off ${unassigned} open task${unassigned === 1 ? "" : "s"}.` : "Removed from the client's team.",
   });
+}
+
+/** Same look as the self-service reset email (actions/auth.ts). */
+function clientResetEmail(resetLink: string): string {
+  return `<!DOCTYPE html>
+<html>
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1.0"></head>
+<body style="margin: 0; padding: 0; background-color: #faf6f0; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;">
+  <div style="max-width: 480px; margin: 0 auto; padding: 32px 16px;">
+    <div style="background: #fff; border-radius: 12px; border: 1px solid #e8e0d4; overflow: hidden;">
+      <div style="padding: 28px 32px; border-bottom: 1px solid #e8e0d4;">
+        <div style="font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.8px; color: #9e9080; margin-bottom: 4px;">MinuteFlow</div>
+        <div style="font-size: 22px; font-weight: 700; color: #c0704e;">Reset Your Password</div>
+      </div>
+      <div style="padding: 28px 32px;">
+        <p style="font-size: 14px; color: #3d2b1f; line-height: 1.6; margin: 0 0 24px;">
+          The MinuteFlow team sent you this link to set a new password for your account.
+        </p>
+        <a href="${resetLink}" style="display: inline-block; background: #c0704e; color: #fff; font-size: 14px; font-weight: 600; padding: 12px 28px; border-radius: 8px; text-decoration: none;">Reset Password</a>
+        <p style="font-size: 12px; color: #9e9080; margin: 24px 0 0; line-height: 1.6;">
+          This link expires in 1 hour. If you didn't ask for help with your password, you can ignore this email.
+        </p>
+      </div>
+      <div style="padding: 16px 32px; background: #faf6f0; border-top: 1px solid #e8e0d4; text-align: center;">
+        <div style="font-size: 11px; color: #9e9080;">MinuteFlow · noreply@minuteflow.click</div>
+      </div>
+    </div>
+  </div>
+</body>
+</html>`;
 }

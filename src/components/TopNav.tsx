@@ -35,7 +35,7 @@ const allNavItems: NavItem[] = [
 
 import { getTimezoneAbbr, displayRole } from "@/lib/utils";
 import type { UserRole } from "@/types/database";
-import { hasBroadAdminAccess } from "@/lib/financialAccess";
+import { hasBroadAdminAccess, hasAdminPanelAccess } from "@/lib/financialAccess";
 
 type TopNavProps = {
   user: {
@@ -493,6 +493,20 @@ export default function TopNav({ user }: TopNavProps) {
                 </Link>
               );
             })}
+            {/* Every client company on MinuteFlow (Founder/Accounting see all,
+                other admins the clients assigned to them). */}
+            {hasAdminPanelAccess(user) && (
+              <Link
+                href="/clients"
+                className={`rounded-md px-3 py-1.5 text-sm font-medium transition-colors ${
+                  pathname.startsWith("/clients")
+                    ? "bg-terracotta-soft text-terracotta"
+                    : "text-bark hover:bg-parchment hover:text-espresso"
+                }`}
+              >
+                Clients
+              </Link>
+            )}
             {(hasBroadAdminAccess(user) || (user.admin_permissions?.length ?? 0) > 0) && (
               <Link
                 href="/admin"
