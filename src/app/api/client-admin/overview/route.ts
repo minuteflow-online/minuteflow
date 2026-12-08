@@ -1,5 +1,6 @@
 import {
   requireClientOrgVaIds,
+  pagedRows,
   serviceClient,
   isResponse,
   orgOwnedLogIds,
@@ -30,16 +31,24 @@ export async function GET() {
   const [{ data: tzRow }, { data: sessions }, { data: logs }, { data: screenshots }] = await Promise.all([
     admin.from("organization_settings").select("timezone").limit(1).single(),
     admin.from("sessions").select("user_id, clocked_in, active_task").in("user_id", vaIds),
-    admin
-      .from("time_logs")
-      .select("id, category, duration_ms, end_time, start_time, form_fill_ms")
-      .in("user_id", vaIds)
-      .gte("start_time", since),
-    admin
-      .from("task_screenshots")
-      .select("user_id, log_id, submission_id, created_at")
-      .in("user_id", vaIds)
-      .gte("created_at", since),
+    pagedRows((from, to) =>
+      admin
+        .from("time_logs")
+        .select("id, category, duration_ms, end_time, start_time, form_fill_ms")
+        .in("user_id", vaIds)
+        .gte("start_time", since)
+        .order("id")
+        .range(from, to)
+    ),
+    pagedRows((from, to) =>
+      admin
+        .from("task_screenshots")
+        .select("user_id, log_id, submission_id, created_at")
+        .in("user_id", vaIds)
+        .gte("created_at", since)
+        .order("id")
+        .range(from, to)
+    ),
   ]);
 
   const activeLogIds = (sessions ?? [])

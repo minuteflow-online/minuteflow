@@ -45,7 +45,9 @@ export async function POST(request: Request) {
       openLogs.map((log) => {
         const startMs = log.start_time ? new Date(log.start_time as string).getTime() : nowMs;
         const duration_ms = Math.max(0, nowMs - startMs);
-        return admin.from("time_logs").update({ end_time: now, duration_ms }).eq("id", log.id);
+        // Only if still open — the VA may have closed it themselves a moment
+        // ago, and overwriting a real end_time inflates their hours.
+        return admin.from("time_logs").update({ end_time: now, duration_ms }).eq("id", log.id).is("end_time", null);
       })
     );
     const closeError = results.find((r) => r.error)?.error;
