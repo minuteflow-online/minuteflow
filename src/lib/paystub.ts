@@ -5,6 +5,7 @@
 
 import { computeGrossForRateType, normalizePayCurrency, type PayCurrency, type PayRateHistoryRow } from "@/lib/payroll";
 import { isPayrollEligible } from "@/lib/payrollHours";
+import { loadPayRate } from "@/lib/profilePayRate";
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type AnySupabase = any;
 
@@ -42,7 +43,8 @@ export async function computePaystubData(
     .single();
   if (!vaProfile) return null;
 
-  const payRate = Number(vaProfile.pay_rate) || 0;
+  // The amount comes from the private pay table, not profiles.
+  const payRate = Number(await loadPayRate(admin, userId)) || 0;
 
   const { data: logs } = await admin
     .from("time_logs")

@@ -23,6 +23,7 @@ import { hasFinancialAccess } from "@/lib/financialAccess";
 import RevisionBadge from "@/components/RevisionBadge";
 import { useRevisionByLogId } from "@/hooks/useRevisionByLogId";
 import { shownInFilters } from "@/lib/filterVisibility";
+import { withPayRates } from "@/lib/profilePayRate";
 
 /* ── Types ────────────────────────────────────────────────── */
 
@@ -392,7 +393,9 @@ export default function TeamPage() {
     }
     setPhpPerUsd(parsePhpPerUsd(orgRes.data?.php_per_usd));
 
-    const allProfiles = (profilesRes.data ?? []) as Profile[];
+    // Pay amounts come from the private pay table (finance sees everyone's,
+    // anyone else only their own), never from profiles.
+    const allProfiles = await withPayRates(supabase, (profilesRes.data ?? []) as Profile[]);
     // A client isn't a team member — without this, every client who signs up
     // would show up mixed into the internal staff roster.
     const profiles = allProfiles.filter((p) => p.is_active !== false && p.role !== "client");

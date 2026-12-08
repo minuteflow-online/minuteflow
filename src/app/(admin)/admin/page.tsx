@@ -78,6 +78,7 @@ import { applyCorrection } from "@/lib/applyCorrection";
 import { hasFinancialAccess, hasAdminPanelAccess, hasAccountsClientsAccess, canGrantRoles } from "@/lib/financialAccess";
 import { shownInFilters } from "@/lib/filterVisibility";
 import { loadAllPaymentAccounts } from "@/lib/paymentAccounts";
+import { withPayRates } from "@/lib/profilePayRate";
 
 // Each of these renders behind its own `activeTab === "..."` check below, so
 // only one is ever visible at a time — but all 15 used to load eagerly on
@@ -801,8 +802,10 @@ export default function AdminPage() {
     // Client logins (role "client") belong to their own companies and are
     // managed in Client Accounts — never listed with the agency's staff
     // (Team Management, Overview counts, Paystubs, Invoices pickers).
+    // Pay amounts likewise come from the private pay table, not profiles.
+    const profilesWithPay = await withPayRates(supabase, (profilesRes.data ?? []) as Profile[]);
     setProfiles(
-      ((profilesRes.data ?? []) as Profile[])
+      profilesWithPay
         .filter((p) => p.role !== "client")
         .map((p) => ({ ...p, payment_accounts: paymentByProfile.get(p.id) ?? null }))
     );

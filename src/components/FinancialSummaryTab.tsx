@@ -8,6 +8,7 @@ import { isPayrollEligible } from "@/lib/payrollHours";
 import { grandTotal } from "@/lib/invoiceBalance";
 import { shiftHoursFromProfile, vaBudgetType, hourlyRateFromProfile } from "@/lib/budget";
 import { shownInFilters } from "@/lib/filterVisibility";
+import { withPayRates } from "@/lib/profilePayRate";
 
 
 /* ── Types ──────────────────────────────────────────────── */
@@ -549,7 +550,8 @@ export default function FinancialSummaryTab({ timezone = "UTC" }: { timezone?: s
     const defaultRate = parsePhpPerUsd(orgRes.data?.php_per_usd);
     setPhpPerUsd(defaultRate);
     setPesoRateInput(defaultRate != null ? String(defaultRate) : "");
-    const rawProfiles = (profileRes.data as ProfileRow[]) ?? [];
+    // Pay amounts come from the private pay table, not profiles.
+    const rawProfiles = await withPayRates(supabase, (profileRes.data as ProfileRow[]) ?? []);
     const currencyByVa: Record<string, string | null> = Object.fromEntries(rawProfiles.map((p) => [p.id, p.pay_currency]));
     const unconverted = new Set<string>();
     const pesoStubs: Record<string, { start: string; end: string; label: string | null; rate: number }[]> = {};
