@@ -43,7 +43,7 @@ export default async function ClientDashboardPage() {
             agency's General board. */}
         <div className="flex flex-col gap-2">
           <Suspense fallback={null}>
-            <DashboardMessagePanel currentUserId={user!.id} />
+            <DashboardMessagePanel currentUserId={user!.id} isClient />
           </Suspense>
           <ClientMessagingTimeToggle orgId={profile?.organization_id ?? null} />
         </div>

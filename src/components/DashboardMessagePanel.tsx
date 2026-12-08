@@ -167,7 +167,7 @@ export function Avatar({ member, name, size = 18 }: { member?: Member; name?: st
   );
 }
 
-export default function DashboardMessagePanel({ currentUserId, canModerate = false, onCommunicationActivity }: { currentUserId: string; canModerate?: boolean; onCommunicationActivity?: () => void }) {
+export default function DashboardMessagePanel({ currentUserId, canModerate = false, onCommunicationActivity, isClient = false }: { currentUserId: string; canModerate?: boolean; onCommunicationActivity?: () => void; /** Client dashboard: the Trash list is agency-only, so it isn't requested. */ isClient?: boolean }) {
   // A "sent you a message" bell notification carries no conversation id of
   // its own (a DM notification only knows who sent it) — this resolves that
   // via the same find-or-create-a-1:1 call startChat already uses, then
@@ -335,6 +335,7 @@ export default function DashboardMessagePanel({ currentUserId, canModerate = fal
   }, [threads, search, projectFilter, projectName]);
 
   useEffect(() => {
+    if (isClient) return;
     fetch("/api/project-messages/trash", { cache: "no-store" })
       .then((r) => r.json())
       .then((d) => {
@@ -342,7 +343,7 @@ export default function DashboardMessagePanel({ currentUserId, canModerate = fal
         setTrashed((d.messages ?? []) as Thread[]);
       })
       .catch(() => {});
-  }, [reloadKey]);
+  }, [reloadKey, isClient]);
 
   useEffect(() => {
     fetch("/api/project-messages?general=1&archived=1", { cache: "no-store" })

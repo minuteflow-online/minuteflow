@@ -15,7 +15,10 @@ import { notifyVaPrivately } from "./vaNotify";
  */
 export async function notifyTaskAssigned(
   vaId: string,
-  task: { id: number; task_name?: string; account?: string; project?: string; due_date?: string | null }
+  task: { id: number; task_name?: string; account?: string; project?: string; due_date?: string | null },
+  /** Who assigned it. When given, the VA also gets an in-app bell entry — the
+   *  Telegram note alone reaches nobody who hasn't linked Telegram. */
+  assignedById?: string
 ): Promise<void> {
   try {
     const supabase = createClient(
@@ -23,6 +26,24 @@ export async function notifyTaskAssigned(
       process.env.SUPABASE_SERVICE_ROLE_KEY!,
       { auth: { autoRefreshToken: false, persistSession: false } }
     );
+
+    if (assignedById) {
+      try {
+        const { data: by } = await supabase.from("profiles").select("full_name, username").eq("id", assignedById).maybeSingle();
+        const byName = (by?.full_name as string) || (by?.username as string) || "Someone";
+        // Phrasing matches the bell's "assigned" grouping (NotificationBell ACTION_PATTERNS).
+        await supabase.from("messages").insert({
+          target_user_id: vaId,
+          sender_id: assignedById,
+          content: `${byName} assigned you a task: ${String(task.task_name ?? "a task")}`,
+          kind: "New task",
+          read: false,
+          link_path: "/dashboard",
+        });
+      } catch {
+        /* best-effort, like the Telegram note */
+      }
+    }
 
     const { data: prof } = await supabase
       .from("profiles")
