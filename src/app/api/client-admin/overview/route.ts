@@ -22,7 +22,7 @@ export async function GET() {
   const { vaIds, organizationId } = auth;
 
   if (vaIds.length === 0) {
-    return Response.json({ activeCount: 0, totalVAs: 0, todayHoursMs: 0, todayScreenshots: 0, todayTasks: 0 });
+    return Response.json({ activeCount: 0, totalVAs: 0, todayHoursMs: 0, todayScreenshots: 0, todayTasks: 0, todayWizardMs: 0 });
   }
 
   const admin = serviceClient();
@@ -32,7 +32,7 @@ export async function GET() {
     admin.from("sessions").select("user_id, clocked_in, active_task").in("user_id", vaIds),
     admin
       .from("time_logs")
-      .select("id, category, duration_ms, end_time, start_time")
+      .select("id, category, duration_ms, end_time, start_time, form_fill_ms")
       .in("user_id", vaIds)
       .gte("start_time", since),
     admin
@@ -62,6 +62,7 @@ export async function GET() {
   const todayHoursMs = todayLogs
     .filter((l) => l.category !== "Clock Out")
     .reduce((sum, l) => sum + ((l.duration_ms as number) || 0), 0);
+  const todayWizardMs = todayLogs.reduce((sum, l) => sum + ((l.form_fill_ms as number) || 0), 0);
   const todayTasks = todayLogs.filter((l) => l.end_time && l.category !== "Break" && l.category !== "Clock Out").length;
   const todayScreenshots = orgShots.filter(
     (s) => formatDateLocalTZ(new Date(s.created_at as string), timezone) === todayStr
@@ -73,5 +74,6 @@ export async function GET() {
     todayHoursMs,
     todayScreenshots,
     todayTasks,
+    todayWizardMs,
   });
 }

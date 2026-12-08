@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import { formatDuration, getInitials, getAvatarColor } from "@/lib/utils";
 import { ProductivityMeterWidget } from "@/components/ProductivityMeterWidget";
 import { ProgressBar } from "@/components/VAPerformanceMetrics";
+import { ReportFilters, periodLabel, rangeBounds, useClientTimezone } from "@/components/clientReportsShared";
 
 // The staff Progress tab (src/app/(app)/(monitoring)/reports/page.tsx,
 // reportTab === "progress") for a client: one card per VA with productivity,
@@ -66,25 +67,29 @@ export default function ClientProgressPanel() {
   }, [range]);
 
   const compLabel = RANGES.find((r) => r.key === range)?.prev ?? "previous period";
+  const tz = useClientTimezone();
+  const [va, setVa] = useState("all");
+  const shownVas = (vas ?? []).filter((v) => va === "all" || v.vaId === va);
 
   return (
     <div className="space-y-5">
-      <div className="flex gap-1.5">
-        {RANGES.map((r) => (
-          <button
-            key={r.key}
-            onClick={() => {
-              if (r.key === range) return;
-              setLoading(true);
-              setRange(r.key);
-            }}
-            className={`px-3 py-1.5 rounded-lg text-[11px] font-semibold transition-colors ${
-              range === r.key ? "bg-sage text-white" : "bg-stone/10 text-stone hover:bg-stone/20"
-            }`}
-          >
-            {r.label}
-          </button>
-        ))}
+      {/* Same header + filter row as the staff Reports → Progress tab */}
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <h1 className="font-serif text-2xl font-bold text-espresso">Reports</h1>
+          <p className="mt-0.5 text-[13px] text-bark">{tz ? periodLabel(range, rangeBounds(range, tz), tz) : " "}</p>
+        </div>
+        <ReportFilters
+          team={(vas ?? []).map((v) => ({ id: v.vaId, name: v.name }))}
+          va={va}
+          onVa={setVa}
+          range={range}
+          onRange={(r) => {
+            if (r === range) return;
+            setLoading(true);
+            setRange(r);
+          }}
+        />
       </div>
 
       {loading || !vas ? (
@@ -99,7 +104,7 @@ export default function ClientProgressPanel() {
         </div>
       ) : (
         <div className="space-y-4">
-          {vas.map((va) => {
+          {shownVas.map((va) => {
             const initials = getInitials(va.name);
             const avatarColor = getAvatarColor(va.name);
             const currScore = score(va.current);

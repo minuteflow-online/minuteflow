@@ -9,6 +9,7 @@ interface Overview {
   todayHoursMs: number;
   todayScreenshots: number;
   todayTasks: number;
+  todayWizardMs?: number;
 }
 
 function StatCard({
@@ -20,13 +21,14 @@ function StatCard({
   value: string | number;
   label: string;
   sub: string;
-  color: "sage" | "terracotta" | "amber" | "slate-blue";
+  color: "sage" | "terracotta" | "amber" | "slate-blue" | "walnut";
 }) {
   const colorClass = {
     sage: "text-sage",
     terracotta: "text-terracotta",
     amber: "text-amber",
     "slate-blue": "text-slate-blue",
+    walnut: "text-walnut",
   }[color];
 
   return (
@@ -69,11 +71,17 @@ export default function ClientAdminOverview({ refreshKey }: { refreshKey: number
   }
 
   return (
-    <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
+    <div className="grid grid-cols-2 lg:grid-cols-5 gap-4">
       <StatCard value={data.activeCount} label="Active Now" sub={`of ${data.totalVAs} VA${data.totalVAs === 1 ? "" : "s"}`} color="sage" />
       <StatCard value={formatDuration(data.todayHoursMs)} label="Total Hours Today" sub="across your VAs" color="terracotta" />
-      <StatCard value={data.todayScreenshots} label="Screenshots Today" sub="" color="slate-blue" />
+      <StatCard
+        value={data.todayScreenshots}
+        label="Screenshots Today"
+        sub={data.totalVAs > 0 ? `${Math.round(data.todayScreenshots / data.totalVAs)} avg per person` : ""}
+        color="slate-blue"
+      />
       <StatCard value={data.todayTasks} label="Tasks Completed" sub="today" color="amber" />
+      <StatCard value={formatDuration(data.todayWizardMs ?? 0)} label="Wizard Time" sub="task entry form time" color="walnut" />
     </div>
   );
 }
