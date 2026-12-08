@@ -5,7 +5,7 @@ import {
   orgOwnedLogIds,
   orgVisibleShots,
 } from "@/lib/clientAdminAccess";
-import { formatDateLocalTZ } from "@/lib/utils";
+import { formatDateLocalTZ, getWeekBoundsInTimezone, getMonthBoundsInTimezone } from "@/lib/utils";
 import { isOnBreak, isOnPersonal } from "@/lib/breakState";
 
 export const dynamic = "force-dynamic";
@@ -21,19 +21,33 @@ type ActiveTask = { task_name?: string; account?: string; category?: string; isB
  * with no task name, and none of that time or those captures count here.
  * Mirrors the status logic in (admin)/admin's own monitorMembers.
  */
-export async function GET() {
+export async function GET(request: Request) {
   const auth = await requireClientOrgVaIds();
   if (isResponse(auth)) return auth;
   const { vaIds, organizationId } = auth;
 
   if (vaIds.length === 0) return Response.json({ members: [] });
 
+  // ?range=week|month adds period totals (Insights → Team's date buttons);
+  // without it the route returns exactly what it always did (today only).
+  const rangeParam = new URL(request.url).searchParams.get("range");
+  const range = rangeParam === "week" || rangeParam === "month" ? rangeParam : "today";
+
   const admin = serviceClient();
-  const since = new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString();
+  const { data: tzEarly } = await admin.from("organization_settings").select("timezone").limit(1).single();
+  const tzForRange = (tzEarly?.timezone as string) || "UTC";
+  const periodStart =
+    range === "week"
+      ? getWeekBoundsInTimezone(tzForRange).start
+      : range === "month"
+        ? getMonthBoundsInTimezone(tzForRange).start
+        : null;
+  const dayAgo = new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString();
+  const since = periodStart && periodStart < dayAgo ? periodStart : dayAgo;
   const [{ data: tzRow }, { data: profiles }, { data: sessions }, { data: logs }, { data: screenshots }] =
     await Promise.all([
       admin.from("organization_settings").select("timezone").limit(1).single(),
-      admin.from("profiles").select("id, full_name").in("id", vaIds),
+      admin.from("profiles").select("id, full_name, position").in("id", vaIds),
       admin.from("sessions").select("user_id, clocked_in, active_task").in("user_id", vaIds),
       admin
         .from("time_logs")
@@ -99,9 +113,16 @@ export async function GET() {
     }
 
     const latestShot = userShotsToday.find((s) => s.drive_file_id) ?? null;
+    // The chosen period (this week / this month); today when no range.
+    const userLogsPeriod = periodStart
+      ? orgLogs.filter((l) => l.user_id === profile.id && (l.start_time as string) >= periodStart)
+      : userLogsToday;
+    const userShotsPeriod = periodStart
+      ? orgShots.filter((s) => s.user_id === profile.id && (s.created_at as string) >= periodStart)
+      : userShotsToday;
 
     return {
-      profile: { id: profile.id, full_name: profile.full_name },
+      profile: { id: profile.id, full_name: profile.full_name, position: (profile.position as string | null) ?? null },
       status,
       currentTask,
       workingForOrg,
@@ -113,6 +134,19 @@ export async function GET() {
         .reduce((sum, l) => sum + ((l.duration_ms as number) || 0), 0),
       todayTasks: userLogsToday.filter((l) => l.category !== "Break" && l.category !== "Clock Out").length,
       todayScreenshots: userShotsToday.length,
+      periodHoursMs: userLogsPeriod
+        .filter((l) => l.category !== "Clock Out")
+        .reduce((sum, l) => sum + ((l.duration_ms as number) || 0), 0),
+      periodTasks: userLogsPeriod.filter((l) => l.category !== "Break" && l.category !== "Clock Out").length,
+      periodScreenshots: userShotsPeriod.length,
+      periodLogs: userLogsPeriod.map((l) => ({
+        id: l.id,
+        task_name: l.task_name,
+        category: l.category,
+        start_time: l.start_time,
+        end_time: l.end_time,
+        duration_ms: l.duration_ms,
+      })),
       // This org's own work today (never another account's) — the dashboard's
       // Your Team "Show tasks" list.
       todayLogs: userLogsToday.map((l) => ({
