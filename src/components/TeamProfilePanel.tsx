@@ -11,6 +11,7 @@ import { formatPayMoney, normalizePayCurrency, payCurrencySymbol } from "@/lib/p
 import { loadPaymentAccounts, savePaymentAccounts } from "@/lib/paymentAccounts";
 import { hasFinancialAccess } from "@/lib/financialAccess";
 import { loadPrivateInfo, savePrivateInfo } from "@/lib/profilePrivateInfo";
+import { loadPayRate } from "@/lib/profilePayRate";
 
 // ── Types ──────────────────────────────────────────────────────────────────
 
@@ -130,7 +131,9 @@ export default function TeamProfilePanel({ userId, isAdmin }: { userId: string; 
 
     // Contact details come from the private table (admins and the person only).
     const privateInfo = await loadPrivateInfo(supabase, userId);
-    setProfile(profileRes.data ? ({ ...(profileRes.data as ExtendedProfile), ...privateInfo } as ExtendedProfile) : null);
+    // Pay amount from the private pay table (finance and the person only).
+    const payRate = await loadPayRate(supabase, userId);
+    setProfile(profileRes.data ? ({ ...(profileRes.data as ExtendedProfile), ...privateInfo, pay_rate: payRate } as ExtendedProfile) : null);
     setMilestones((milestonesRes.data || []) as ProfileMilestone[]);
     setNotes((notesRes.data || []) as ProfileNote[]);
     setLinks((linksRes.data || []) as ProfileLink[]);

@@ -12,6 +12,7 @@ import AccountBudgetAllocation from "@/components/AccountBudgetAllocation";
 import { vaBudgetType } from "@/lib/budget";
 import { loadPaymentAccounts, savePaymentAccounts } from "@/lib/paymentAccounts";
 import { loadPrivateInfo, savePrivateInfo } from "@/lib/profilePrivateInfo";
+import { loadPayRate } from "@/lib/profilePayRate";
 import { formatPayMoney } from "@/lib/payroll";
 import { displayRole, formatTenure } from "@/lib/utils";
 
@@ -169,19 +170,32 @@ function BudgetAndRateSection({ profile }: { profile: Profile }) {
 
   const money = (v: number) => formatPayMoney(v, profile.pay_currency);
 
+  // Own pay amount, from the private pay table (undefined while loading).
+  const [payRate, setPayRate] = useState<number | null | undefined>(undefined);
+  useEffect(() => {
+    let cancelled = false;
+    loadPayRate(createClient(), profile.id).then((v) => {
+      if (!cancelled) setPayRate(v);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [profile.id]);
+
   // Output Based work is priced per project, not per hour, so say that rather
   // than dividing a per-task price into an hourly figure that means nothing.
   const rateLabel = isOutputBased ? "Your Rate" : "Your Hourly Rate";
   const rateValue = (() => {
+    if (payRate === undefined) return "…";
     if (isOutputBased) {
-      return profile.pay_rate
-        ? `${money(profile.pay_rate)} — fixed rate per project`
+      return payRate
+        ? `${money(payRate)} — fixed rate per project`
         : "Fixed rate per project — set on each task you take.";
     }
-    if (!profile.pay_rate) return "No rate set — ask your admin.";
-    if (profile.pay_rate_type === "daily") return `${money(profile.pay_rate)} / day`;
-    if (profile.pay_rate_type === "monthly") return `${money(profile.pay_rate)} / month`;
-    return `${money(profile.pay_rate)} / hour`;
+    if (!payRate) return "No rate set — ask your admin.";
+    if (profile.pay_rate_type === "daily") return `${money(payRate)} / day`;
+    if (profile.pay_rate_type === "monthly") return `${money(payRate)} / month`;
+    return `${money(payRate)} / hour`;
   })();
 
   return (

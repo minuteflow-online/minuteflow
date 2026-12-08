@@ -19,6 +19,7 @@ import { workDaysFromProfile } from "@/lib/budget";
 import { computeAttendancePay, type AttendancePay, type DayDecision } from "@/lib/salaryProration";
 import { esc } from "@/lib/approvalPages";
 import { fetchOutputTaskLinks, fetchUnpaidOutputTasks } from "@/lib/paystub";
+import { loadPayRate } from "@/lib/profilePayRate";
 
 export const dynamic = "force-dynamic";
 
@@ -133,6 +134,8 @@ export async function POST(request: Request) {
   if (profileError || !vaProfile) {
     return Response.json({ error: "VA not found" }, { status: 404 });
   }
+  // The pay amount comes from the private pay table, not profiles.
+  const privatePayRate = await loadPayRate(adminClient, user_id);
   // Payment details live in the private profile_payment_accounts table.
   const { data: vaPaymentRow } = await adminClient
     .from("profile_payment_accounts")
@@ -195,7 +198,7 @@ export async function POST(request: Request) {
   const taskBreakdown = Object.entries(byTask)
     .map(([task, t]) => ({ task, ms: t.ms, entries: t.entries, firstDate: t.firstDate }))
     .sort((a, b) => b.ms - a.ms || a.firstDate.localeCompare(b.firstDate));
-  const payRate = Number(vaProfile.pay_rate) || 0;
+  const payRate = Number(privatePayRate) || 0;
   const currency = normalizePayCurrency(vaProfile.pay_currency);
   // Financials are kept in dollars, so a peso payment carries the rate it was
   // made at. Dollar payments need none.

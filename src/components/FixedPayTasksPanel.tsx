@@ -16,6 +16,7 @@ import { useFilterPrefs } from "@/components/table/useFilterPrefs";
 import { formatPayMoney, taskPayCurrency } from "@/lib/payroll";
 import { setAssignedTaskStatus } from "@/lib/assignedTaskStatus";
 import RevisionBadge from "@/components/RevisionBadge";
+import { loadPayRate } from "@/lib/profilePayRate";
 
 const VIEW_FILTER_PILLS: Array<{ value: "all" | "submitted" | "active" | "inactive" | "archived" | "trash"; label: string }> = [
   { value: "active", label: "Active" },
@@ -257,7 +258,7 @@ export default function FixedPayTasksPanel({ refreshKey = 0 }: FixedPayTasksPane
 
       const { data: profile } = await supabase
         .from("profiles")
-        .select("role, position, pay_rate_type, can_see_available_tasks, pay_rate")
+        .select("role, position, pay_rate_type, can_see_available_tasks")
         .eq("id", data.user.id)
         .single();
 
@@ -265,7 +266,8 @@ export default function FixedPayTasksPanel({ refreshKey = 0 }: FixedPayTasksPane
       setCurrentPosition(profile?.position ?? null);
       setCurrentPayRateType(profile?.pay_rate_type ?? null);
       setCanSeeAvailableTasks(Boolean(profile?.can_see_available_tasks));
-      setCurrentPayRate(profile?.pay_rate != null ? Number(profile.pay_rate) : null);
+      // Own pay amount, from the private pay table.
+      setCurrentPayRate(await loadPayRate(supabase, data.user.id));
     } catch {
       // leave the page in its access-denied state if the profile lookup fails
     } finally {
