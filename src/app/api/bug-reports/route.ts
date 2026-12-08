@@ -56,6 +56,26 @@ export async function GET() {
   const { data, error } = await query;
   if (error) return Response.json({ error: error.message }, { status: 500 });
 
+  // Reviewers see which reports came from a client company, so client
+  // problems stand out from staff ones.
+  if (isAdmin && data?.length) {
+    const reporterIds = [...new Set(data.map((r) => r.user_id as string).filter(Boolean))];
+    const { data: reporters } = await supabase.from("profiles").select("id, role, organization_id").in("id", reporterIds);
+    const clientOrgOf = new Map(
+      (reporters ?? []).filter((p) => p.role === "client" && p.organization_id).map((p) => [p.id as string, p.organization_id as string])
+    );
+    if (clientOrgOf.size > 0) {
+      const { data: orgs } = await supabase.from("organizations").select("id, name").in("id", [...new Set(clientOrgOf.values())]);
+      const orgName = new Map((orgs ?? []).map((o) => [o.id as string, o.name as string]));
+      return Response.json({
+        reports: data.map((r) => {
+          const oid = clientOrgOf.get(r.user_id as string);
+          return oid ? { ...r, client_company: orgName.get(oid) ?? "Client" } : r;
+        }),
+      });
+    }
+  }
+
   return Response.json({ reports: data || [] });
 }
 
