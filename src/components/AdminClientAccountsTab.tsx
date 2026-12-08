@@ -328,6 +328,15 @@ function ClientOrgDetail({
         <h3 className="text-sm font-bold text-espresso">{detail.org.name}</h3>
         <TypeBadge type={detail.org.clientType} />
         <span className="text-[11px] text-stone">{hours(detail.org.hoursThisMonthMs)} this month</span>
+        {/* Read-only snapshot of what this client sees — for support. */}
+        <a
+          href={`/clients/${orgId}/view`}
+          target="_blank"
+          rel="noopener noreferrer"
+          className="ml-auto inline-flex items-center gap-1.5 rounded-lg border border-sand px-3 py-1.5 text-[12px] font-medium text-bark transition-all hover:border-terracotta hover:text-terracotta"
+        >
+          View as client ↗
+        </a>
       </div>
 
       {message && (
