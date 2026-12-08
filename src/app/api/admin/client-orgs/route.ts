@@ -391,6 +391,9 @@ export async function POST(request: Request) {
     const hashed = link?.properties?.hashed_token;
     if (linkError || !hashed) return Response.json({ error: linkError?.message || "Couldn't create a reset link." }, { status: 400 });
     const resetLink = `${SITE_URL}/auth/confirm?token_hash=${hashed}&type=recovery`;
+    if (!process.env.RESEND_API_KEY) {
+      return Response.json({ error: "Email sending isn't set up on this server." }, { status: 503 });
+    }
     const res = await sendResendEmailAlways(
       {
         method: "POST",
