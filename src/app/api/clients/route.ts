@@ -1,5 +1,7 @@
 import { createClient } from "@/lib/supabase/server";
 import { hasAccountsClientsAccess } from "@/lib/financialAccess";
+import { serviceClient } from "@/lib/clientAdminAccess";
+import { CLIENT_SAFE_COLUMNS } from "@/lib/clientDetails";
 
 export const dynamic = "force-dynamic";
 
@@ -13,10 +15,19 @@ export async function GET() {
     return Response.json({ error: "Unauthorized" }, { status: 401 });
   }
 
-  const { data: clients, error } = await supabase
-    .from("clients")
-    .select("*")
-    .order("name");
+  // Contacts, tax IDs, rates and notes are for the accounts/clients tier
+  // only. They read the full rows through the server's key; everyone else
+  // gets the columns the database lets any signed-in person read.
+  const { data: callerProfile } = await supabase
+    .from("profiles")
+    .select("role, department")
+    .eq("id", user.id)
+    .single();
+  const fullAccess = hasAccountsClientsAccess(callerProfile);
+
+  const { data: clients, error } = fullAccess
+    ? await serviceClient().from("clients").select("*").order("name")
+    : await supabase.from("clients").select(CLIENT_SAFE_COLUMNS).order("name");
 
   if (error) {
     return Response.json({ error: error.message }, { status: 500 });
@@ -27,18 +38,7 @@ export async function GET() {
     .from("account_client_map")
     .select("account_id, client_id, accounts(id, name)");
 
-  // Client billing rates are admin-only — strip them for everyone else.
-  const { data: callerProfile } = await supabase
-    .from("profiles")
-    .select("role, department")
-    .eq("id", user.id)
-    .single();
-  const sanitizedClients =
-    hasAccountsClientsAccess(callerProfile)
-      ? clients
-      : (clients ?? []).map((c) => ({ ...c, default_hourly_rate: null }));
-
-  return Response.json({ clients: sanitizedClients, mappings: mappings ?? [] });
+  return Response.json({ clients: clients ?? [], mappings: mappings ?? [] });
 }
 
 /** POST: Create a new client */
@@ -85,17 +85,24 @@ export async function POST(request: Request) {
   if (monthly_hours_budget !== undefined) insert.monthly_hours_budget = monthly_hours_budget;
   if (notes !== undefined) insert.notes = notes || null;
 
-  const { data, error } = await supabase
+  // The insert still runs as the caller, so the database decides who may
+  // create clients; the full row is then read back only for the tier that
+  // may see it.
+  const { data: created, error } = await supabase
     .from("clients")
     .insert(insert)
-    .select()
+    .select("id")
     .single();
 
   if (error) {
     return Response.json({ error: error.message }, { status: 400 });
   }
 
-  return Response.json({ client: data }, { status: 201 });
+  const { data } = isFullAdmin
+    ? await serviceClient().from("clients").select("*").eq("id", created.id).single()
+    : await supabase.from("clients").select(CLIENT_SAFE_COLUMNS).eq("id", created.id).single();
+
+  return Response.json({ client: data ?? created }, { status: 201 });
 }
 
 /** PATCH: Update a client */

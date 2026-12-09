@@ -1,5 +1,7 @@
 import { createClient } from "@/lib/supabase/server";
 import { hasAccountsClientsAccess } from "@/lib/financialAccess";
+import { serviceClient } from "@/lib/clientAdminAccess";
+import { ACCOUNT_SAFE_COLUMNS } from "@/lib/clientDetails";
 
 export const dynamic = "force-dynamic";
 
@@ -13,31 +15,33 @@ export async function GET() {
     return Response.json({ error: "Unauthorized" }, { status: 401 });
   }
 
-  const { data: accounts, error } = await supabase
-    .from("accounts")
-    .select("*")
-    .order("name");
+  // Billing rates are for the accounts/clients tier only, read through the
+  // server's key; everyone else gets the columns any signed-in person may
+  // read, with billing_rate kept as null so callers see the same shape.
+  const { data: callerProfile } = await supabase
+    .from("profiles")
+    .select("role, department")
+    .eq("id", user.id)
+    .single();
+  const fullAccess = hasAccountsClientsAccess(callerProfile);
+
+  const { data: rows, error } = fullAccess
+    ? await serviceClient().from("accounts").select("*").order("name")
+    : await supabase.from("accounts").select(ACCOUNT_SAFE_COLUMNS).order("name");
 
   if (error) {
     return Response.json({ error: error.message }, { status: 500 });
   }
+  const accounts = fullAccess
+    ? rows ?? []
+    : (rows ?? []).map((a) => ({ ...(a as Record<string, unknown>), billing_rate: null }));
 
   // Fetch account-client mappings with joined names
   const { data: mappings } = await supabase
     .from("account_client_map")
     .select("account_id, client_id, clients(id, name)");
 
-  // Billing rates are Manager/Founder/Accounting only — strip them for everyone else.
-  const { data: callerProfile } = await supabase
-    .from("profiles")
-    .select("role, department")
-    .eq("id", user.id)
-    .single();
-  const sanitizedAccounts = hasAccountsClientsAccess(callerProfile)
-    ? accounts
-    : (accounts ?? []).map((a) => ({ ...a, billing_rate: null }));
-
-  return Response.json({ accounts: sanitizedAccounts, mappings: mappings ?? [] });
+  return Response.json({ accounts, mappings: mappings ?? [] });
 }
 
 /** POST: Create a new account */
@@ -60,7 +64,7 @@ export async function POST(request: Request) {
   const { data, error } = await supabase
     .from("accounts")
     .insert({ name: name.trim() })
-    .select()
+    .select(ACCOUNT_SAFE_COLUMNS)
     .single();
 
   if (error) {
