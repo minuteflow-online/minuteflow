@@ -6000,11 +6000,11 @@ function OrganizationTab() {
 
   useEffect(() => {
     async function load() {
-      const { data } = await supabase
-        .from("organization_settings")
-        .select("*")
-        .limit(1)
-        .maybeSingle();
+      // Full row (tax ID, billing details) comes from the server, which
+      // checks admin-panel access; the table itself will stop showing those
+      // columns to signed-in staff directly.
+      const res = await fetch("/api/org-settings", { cache: "no-store" });
+      const data = res.ok ? ((await res.json()).settings ?? null) : null;
 
       if (data) {
         const s = data as OrganizationSettings;
@@ -6021,7 +6021,6 @@ function OrganizationTab() {
       setLoadingSettings(false);
     }
     load();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   // Load Square settings + payment templates
@@ -8178,10 +8177,15 @@ function InvoicesTab({ profiles, orgTimezone }: { profiles: Profile[]; orgTimezo
 
   const fetchInvoices = useCallback(async () => {
     const sb = createClient();
+    // Client contacts and the company's billing details come from the
+    // server routes, which check access before returning full rows.
     const [invRes, clientsRes, orgRes, accRes, tagsRes, invoicePayRes] = await Promise.all([
       sb.from("invoices").select("*").order("created_at", { ascending: false }),
-      sb.from("clients").select("*").eq("active", true).order("name"),
-      sb.from("organization_settings").select("*").limit(1).single(),
+      fetch("/api/clients", { cache: "no-store" })
+        .then(async (r) => (r.ok ? ((await r.json()).clients ?? []) : []) as Client[])
+        .then((rows) => ({ data: rows.filter((c) => c.active) })),
+      fetch("/api/org-settings", { cache: "no-store" })
+        .then(async (r) => ({ data: (r.ok ? ((await r.json()).settings ?? null) : null) as OrganizationSettings | null })),
       fetch("/api/accounts"),
       sb.from("project_tags").select("project_name").eq("is_active", true).order("sort_order"),
       sb.from("invoice_payments").select("invoice_id, amount, payment_date"),
