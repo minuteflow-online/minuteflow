@@ -12,6 +12,7 @@ import { formatPayMoney } from "@/lib/payroll";
 import { usePayCurrency } from "@/hooks/usePayCurrency";
 import { createClient } from "@/lib/supabase/client";
 import { syncTaskDetailFromMemo } from "@/lib/syncTaskDetailFromMemo";
+import ClientBadge from "@/components/ClientBadge";
 
 interface AssignedTasksWidgetProps {
   userId: string;
@@ -671,6 +672,7 @@ export default function AssignedTasksWidget({
                             <span className="min-w-0 break-words text-[13px] font-semibold text-espresso leading-tight group-hover:text-terracotta transition-colors">
                               {primaryText}
                             </span>
+                            <ClientBadge organizationId={detail.organization_id} clientName={detail.account} />
                           </button>
                         </div>
                         <div className="flex items-center gap-1.5 shrink-0 ml-auto">
