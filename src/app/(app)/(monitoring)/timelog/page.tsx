@@ -26,6 +26,7 @@ import {
   getMonthBoundsForDate,
   screenshotCaptureTime,
 } from "@/lib/utils";
+import ClientBadge from "@/components/ClientBadge";
 
 /* ── Types ────────────────────────────────────────────────── */
 
@@ -1181,6 +1182,7 @@ export default function TimeLogPage() {
                           <div className="flex items-center gap-1 font-medium text-espresso">
                             {log.task_name}
                             <RevisionBadge count={revisionByLogId.get(log.id) ?? 0} />
+                            <ClientBadge organizationId={log.organization_id} clientName={log.account} compact />
                           </div>
                           {log.account && <div className="text-[11px] text-bark">{log.account}</div>}
                         </td>
@@ -1513,6 +1515,7 @@ export default function TimeLogPage() {
                                 {log.task_name}
                               </span>
                               <RevisionBadge count={revisionByLogId.get(log.id) ?? 0} />
+                              <ClientBadge organizationId={log.organization_id} clientName={log.account} compact />
                               {isLive && (
                                 <span className="inline-block h-2 w-2 rounded-full bg-terracotta animate-pulse shrink-0" />
                               )}
