@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import React, { useCallback, useEffect, useState } from "react";
 import { formatWorkDays, shiftHoursFromProfile, workDaysFromProfile } from "@/lib/budget";
 import { getInitials, getAvatarColor } from "@/lib/utils";
 
@@ -95,7 +95,8 @@ export default function ClientOrgTeamPanel() {
   useEffect(() => {
     void loadVaInvites();
   }, [loadVaInvites]);
-  const [openNotesFor, setOpenNotesFor] = useState<string | null>(null);
+  const [expandedVa, setExpandedVa] = useState<string | null>(null);
+  const [showVaInvite, setShowVaInvite] = useState(false);
   // Which removal is waiting for a second click. An on-page confirm rather
   // than window.confirm(), which some browsers and embedded views silently
   // cancel — the button then looks dead.
@@ -147,6 +148,7 @@ export default function ClientOrgTeamPanel() {
   if (!data) {
     return <p className="text-sm text-terracotta">Couldn&apos;t load your team.</p>;
   }
+  const pendingCount = data.vas.filter((v) => v.status === "invited").length + pendingVaInvites.length;
 
   return (
     <div className="space-y-5">
@@ -253,203 +255,293 @@ export default function ClientOrgTeamPanel() {
         </p>
       </div>
 
-      {/* VAs */}
-      <div className="rounded-xl border border-sand bg-white p-4 space-y-3">
+      {/* VAs — laid out like the staff Team Management table */}
+      <div className="space-y-3">
         <div className="flex items-center justify-between">
-          <h3 className="text-xs font-bold text-espresso uppercase tracking-wide">VAs</h3>
-          <span className="text-[11px] text-stone">The VAs who work for your team</span>
+          <span className="text-[13px] text-bark">
+            {data.vas.filter((v) => v.status === "active").length} VA{data.vas.filter((v) => v.status === "active").length === 1 ? "" : "s"} on your team
+            {pendingCount > 0 && <span className="text-stone"> · {pendingCount} invite{pendingCount === 1 ? "" : "s"} pending</span>}
+          </span>
+          <button
+            onClick={() => setShowVaInvite((v) => !v)}
+            className="rounded-lg border border-terracotta px-4 py-2 text-[13px] font-semibold text-terracotta transition-all hover:bg-terracotta/10"
+          >
+            {showVaInvite ? "Close" : "+ Invite VA"}
+          </button>
         </div>
 
-        {data.vas.length === 0 ? (
-          <p className="py-6 text-center text-xs text-stone">No VAs on your team yet.</p>
-        ) : (
-          <div className="space-y-1.5">
-            {data.vas.map((va) => (
-              <div key={va.id} className="flex flex-col gap-1.5 py-2.5 px-3 rounded-lg border border-sand bg-white">
-                <div className="flex items-start justify-between gap-2">
-                  <div className="flex min-w-0 items-center gap-2.5">
-                    <Avatar name={va.fullName} url={va.avatarUrl} seed={va.id} />
-                    <div className="min-w-0">
-                      <div className="truncate text-[13px] font-semibold text-espresso leading-tight">{va.fullName}</div>
-                      <div className="text-[11px] text-stone/80">
-                        {va.status === "active"
-                          ? [va.position, va.department].filter(Boolean).join(" · ") || "No position set"
-                          : "Invite sent"}
-                      </div>
-                    </div>
-                  </div>
-                  <div className="flex shrink-0 items-center gap-2">
-                    {va.status === "active" ? (
-                      <select
-                        value={va.orgRole}
-                        disabled={busy === `role-${va.id}`}
-                        onChange={(e) =>
-                          call(`role-${va.id}`, "/api/client-admin/team", "PATCH", { vaId: va.id, role: e.target.value }, "Role updated.")
-                        }
-                        className="rounded-lg border border-sand px-2 py-1 text-[11px] text-espresso outline-none bg-white"
-                        title="Their role in your team only — never their MinuteFlow account"
-                      >
-                        <option value="va">VA</option>
-                        <option value="manager">Manager</option>
-                      </select>
-                    ) : (
-                      <span className={`${BADGE} bg-amber-50 text-amber-500 border-amber-200`} title="Waiting for them to accept">
-                        Invited
-                      </span>
-                    )}
-                    {va.status === "invited" && (
-                      <button
-                        disabled={busy === `resend-${va.id}`}
-                        onClick={() => void call(`resend-${va.id}`, "/api/organization-invites", "PATCH", { vaId: va.id })}
-                        className="px-3 py-1 rounded-lg text-[10px] font-semibold bg-stone/10 text-stone hover:bg-stone/20 transition-colors disabled:opacity-50"
-                      >
-                        Resend
-                      </button>
-                    )}
-                    {confirming !== `remove-${va.id}` && (
-                      <button
-                        disabled={busy === `remove-${va.id}`}
-                        onClick={() => setConfirming(`remove-${va.id}`)}
-                        className="px-3 py-1 rounded-lg text-[10px] font-semibold bg-stone/10 text-stone hover:bg-stone/20 transition-colors disabled:opacity-50"
-                      >
-                        {va.status === "invited" ? "Cancel invite" : "Remove"}
-                      </button>
-                    )}
-                  </div>
-                </div>
-
-                {confirming === `remove-${va.id}` && (
-                  <ConfirmRow
-                    {...(va.status === "invited" ? INVITE_CONFIRM : {})}
-                    text={va.status === "invited"
-                      ? `Cancel your invite to ${va.fullName}? It disappears from their dashboard. You can invite them again later.`
-                      : `Take ${va.fullName} off your team? They'll also come off any of your tasks that aren't finished yet, and you'll lose access to their work for you.`}
-                    busy={busy === `remove-${va.id}`}
-                    onCancel={() => setConfirming(null)}
-                    onConfirm={async () => {
-                      await call(`remove-${va.id}`, "/api/client-admin/team", "DELETE", { vaId: va.id }, "Removed from your team.");
-                      setConfirming(null);
-                    }}
-                  />
-                )}
-
-                <div className="text-[11px] text-stone/80">
-                  {/* Nothing about an invited VA is shown until they accept —
-                      the API only returns the email the client typed. */}
-                  {va.status === "active"
-                    ? <>Schedule: {scheduleLine(va)} · on your team since {shortDate(va.joinedAt)}</>
-                    : `Invited ${shortDate(va.invitedAt)} — waiting for them to accept`}
-                </div>
-
-                {va.status === "active" && (
-                  <div>
-                    <button
-                      onClick={() => setOpenNotesFor((cur) => (cur === va.id ? null : va.id))}
-                      className="text-[11px] font-semibold text-bark hover:text-terracotta transition-colors"
-                    >
-                      {openNotesFor === va.id ? "Hide notes" : "Notes"}
-                    </button>
-                    {openNotesFor === va.id && <VaNotes vaId={va.id} viewerId={data.viewerId} viewerIsOwner={data.viewerIsOwner} />}
-                  </div>
-                )}
-              </div>
-            ))}
-          </div>
-        )}
-        {pendingVaInvites.length > 0 && (
-          <div className="space-y-1.5">
-            {pendingVaInvites.map((inv) => {
-              const expired = new Date(inv.expires_at).getTime() <= Date.now();
-              const resendKey = `resend-inv-${inv.id}`;
-              const cancelKey = `cancel-inv-${inv.id}`;
-              const after = async (ok: boolean) => { if (ok) await loadVaInvites(); };
-              return (
-                <div key={inv.id} className="flex flex-col gap-1.5 py-2.5 px-3 rounded-lg border border-sand bg-white">
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="truncate text-[13px] font-semibold text-espresso leading-tight">{inv.email}</span>
-                    <div className="flex shrink-0 items-center gap-2">
-                      {expired ? (
-                        <span className={`${BADGE} bg-red-50 text-red-500 border-red-200`} title="The signup link no longer works">
-                          Expired
-                        </span>
-                      ) : (
-                        <span className={`${BADGE} bg-amber-50 text-amber-500 border-amber-200`} title="Waiting for them to sign up">
-                          Invited
-                        </span>
-                      )}
-                      <button
-                        disabled={busy === resendKey}
-                        onClick={async () => after(await call(resendKey, "/api/organization-invites", "PATCH", { inviteId: inv.id }))}
-                        className="px-3 py-1 rounded-lg text-[10px] font-semibold bg-stone/10 text-stone hover:bg-stone/20 transition-colors disabled:opacity-50"
-                      >
-                        Resend
-                      </button>
-                      {confirming !== cancelKey && (
-                        <button
-                          disabled={busy === cancelKey}
-                          onClick={() => setConfirming(cancelKey)}
-                          className="px-3 py-1 rounded-lg text-[10px] font-semibold bg-stone/10 text-stone hover:bg-stone/20 transition-colors disabled:opacity-50"
-                        >
-                          Cancel invite
-                        </button>
-                      )}
-                    </div>
-                  </div>
-                  {confirming === cancelKey && (
-                    <ConfirmRow
-                      {...INVITE_CONFIRM}
-                      text={`Cancel the invite to ${inv.email}? The link in their email stops working. You can invite them again later.`}
-                      busy={busy === cancelKey}
-                      onCancel={() => setConfirming(null)}
-                      onConfirm={async () => {
-                        await after(await call(cancelKey, "/api/organization-invites", "DELETE", { inviteId: inv.id }));
-                        setConfirming(null);
-                      }}
-                    />
-                  )}
-                  <div className="text-[11px] text-stone/80">
-                    {expired
-                      ? `Link expired ${shortDate(inv.expires_at)} — resend for a fresh one`
-                      : `Waiting for them to sign up · link works until ${shortDate(inv.expires_at)}`}
-                  </div>
-                </div>
-              );
-            })}
-          </div>
-        )}
-
-        <form
-          onSubmit={async (e) => {
-            e.preventDefault();
-            if (!vaInviteEmail.trim()) return;
-            const ok = await call("invite-va", "/api/organization-invites", "POST", { email: vaInviteEmail.trim() });
-            if (ok) {
-              setVaInviteEmail("");
-              await loadVaInvites();
-            }
-          }}
-          className="flex items-center gap-2"
-        >
-          <input
-            type="email"
-            value={vaInviteEmail}
-            onChange={(e) => setVaInviteEmail(e.target.value)}
-            placeholder="VA's email address"
-            className="w-full rounded-lg border border-sand px-2 py-1.5 text-xs text-espresso outline-none bg-white"
-          />
-          <button
-            type="submit"
-            disabled={busy === "invite-va" || !vaInviteEmail.trim()}
-            className="shrink-0 px-3 py-1 rounded-lg bg-sage text-white text-[11px] font-semibold hover:bg-sage/90 transition-colors disabled:opacity-50"
+        {showVaInvite && (
+          <form
+            onSubmit={async (e) => {
+              e.preventDefault();
+              if (!vaInviteEmail.trim()) return;
+              const ok = await call("invite-va", "/api/organization-invites", "POST", { email: vaInviteEmail.trim() });
+              if (ok) {
+                setVaInviteEmail("");
+                await loadVaInvites();
+              }
+            }}
+            className="rounded-xl border border-sand bg-white p-4 space-y-2"
           >
-            Invite VA
-          </button>
-        </form>
+            <div className="flex items-center gap-2">
+              <input
+                type="email"
+                value={vaInviteEmail}
+                onChange={(e) => setVaInviteEmail(e.target.value)}
+                placeholder="VA's email address"
+                className="w-full rounded-lg border border-sand px-2 py-1.5 text-xs text-espresso outline-none bg-white"
+                autoFocus
+              />
+              <button
+                type="submit"
+                disabled={busy === "invite-va" || !vaInviteEmail.trim()}
+                className="shrink-0 px-3 py-1 rounded-lg bg-sage text-white text-[11px] font-semibold hover:bg-sage/90 transition-colors disabled:opacity-50"
+              >
+                Send invite
+              </button>
+            </div>
+            <p className="text-[11px] text-stone/80">
+              Someone already on MinuteFlow gets the invite on their dashboard; anyone else gets an email to create their account.
+            </p>
+          </form>
+        )}
+
+        <div className="rounded-xl border border-sand bg-white overflow-hidden">
+          <div className="overflow-x-auto">
+            <table className="w-full text-left text-[12px]">
+              <thead>
+                <tr className="border-b border-parchment bg-parchment/30">
+                  {[
+                    ["Name", "px-4 py-2.5"],
+                    ["Status", "px-3 py-2.5 text-center"],
+                    ["Team Role", "px-3 py-2.5"],
+                    ["Department", "px-3 py-2.5"],
+                    ["Position", "px-3 py-2.5"],
+                    ["Schedule", "px-3 py-2.5"],
+                    ["On Team Since", "px-3 py-2.5"],
+                    ["Actions", "px-3 py-2.5 text-center"],
+                  ].map(([label, cls]) => (
+                    <th key={label} className={`${cls} text-[10px] font-semibold uppercase tracking-wider text-bark whitespace-nowrap`}>
+                      {label}
+                    </th>
+                  ))}
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-parchment">
+                {data.vas.length === 0 && pendingVaInvites.length === 0 && (
+                  <tr>
+                    <td colSpan={8} className="py-10 text-center text-[13px] text-bark">
+                      No VAs on your team yet. Use + Invite VA to add one.
+                    </td>
+                  </tr>
+                )}
+
+                {data.vas.map((va) => {
+                  const active = va.status === "active";
+                  const open = expandedVa === va.id;
+                  return (
+                    <React.Fragment key={va.id}>
+                      <tr
+                        className={`transition-colors ${active ? "hover:bg-parchment/20 cursor-pointer" : ""}`}
+                        onClick={() => active && setExpandedVa(open ? null : va.id)}
+                      >
+                        <td className="px-4 py-3">
+                          <div className="flex items-center gap-2">
+                            <svg
+                              className={`h-3 w-3 shrink-0 transition-transform ${active ? "text-bark" : "text-transparent"} ${open ? "rotate-90" : ""}`}
+                              viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"
+                            >
+                              <path d="M9 18l6-6-6-6" />
+                            </svg>
+                            <Avatar name={va.fullName} url={va.avatarUrl} seed={va.id} />
+                            <span className="font-semibold text-espresso text-[13px]">{va.fullName}</span>
+                          </div>
+                        </td>
+                        <td className="px-3 py-3 text-center">
+                          {active ? <StatusPill tone="active" label="Active" /> : <StatusPill tone="invited" label="Invited" />}
+                        </td>
+                        <td className="px-3 py-3" onClick={(e) => e.stopPropagation()}>
+                          {active ? (
+                            <select
+                              value={va.orgRole}
+                              disabled={busy === `role-${va.id}`}
+                              onChange={(e) =>
+                                call(`role-${va.id}`, "/api/client-admin/team", "PATCH", { vaId: va.id, role: e.target.value }, "Role updated.")
+                              }
+                              className="rounded-lg border border-sand px-2 py-1 text-[11px] text-espresso outline-none bg-white"
+                              title="Their role in your team only — never their MinuteFlow account"
+                            >
+                              <option value="va">VA</option>
+                              <option value="manager">Manager</option>
+                            </select>
+                          ) : (
+                            <span className="text-stone">—</span>
+                          )}
+                        </td>
+                        {/* Nothing about an invited VA is shown until they accept. */}
+                        <td className="px-3 py-3 text-bark">{active ? va.department || "—" : "—"}</td>
+                        <td className="px-3 py-3 text-bark">{active ? va.position || "—" : "—"}</td>
+                        <td className="px-3 py-3 text-bark whitespace-nowrap">{active ? scheduleLine(va) : "—"}</td>
+                        <td className="px-3 py-3 text-[11px] text-stone whitespace-nowrap">
+                          {active ? shortDate(va.joinedAt) : `Invited ${shortDate(va.invitedAt)}`}
+                        </td>
+                        <td className="px-3 py-3" onClick={(e) => e.stopPropagation()}>
+                          <div className="flex items-center justify-center gap-1.5">
+                            {!active && (
+                              <button
+                                disabled={busy === `resend-${va.id}`}
+                                onClick={() => void call(`resend-${va.id}`, "/api/organization-invites", "PATCH", { vaId: va.id })}
+                                className={SECONDARY_BTN}
+                              >
+                                Resend
+                              </button>
+                            )}
+                            <button
+                              disabled={busy === `remove-${va.id}`}
+                              onClick={() => setConfirming(`remove-${va.id}`)}
+                              className={SECONDARY_BTN}
+                            >
+                              {active ? "Remove" : "Cancel invite"}
+                            </button>
+                          </div>
+                        </td>
+                      </tr>
+
+                      {confirming === `remove-${va.id}` && (
+                        <tr>
+                          <td colSpan={8} className="px-4 py-2">
+                            <ConfirmRow
+                              {...(active ? {} : INVITE_CONFIRM)}
+                              text={active
+                                ? `Take ${va.fullName} off your team? They'll also come off any of your tasks that aren't finished yet, and you'll lose access to their work for you.`
+                                : `Cancel your invite to ${va.fullName}? It disappears from their dashboard. You can invite them again later.`}
+                              busy={busy === `remove-${va.id}`}
+                              onCancel={() => setConfirming(null)}
+                              onConfirm={async () => {
+                                await call(`remove-${va.id}`, "/api/client-admin/team", "DELETE", { vaId: va.id }, "Removed from your team.");
+                                setConfirming(null);
+                              }}
+                            />
+                          </td>
+                        </tr>
+                      )}
+
+                      {open && (
+                        <tr className="bg-parchment/10">
+                          <td colSpan={8} className="px-6 py-4">
+                            <div className="grid grid-cols-3 gap-6 text-[12px]">
+                              <Detail label="Department" value={va.department || "—"} />
+                              <Detail label="Position" value={va.position || "—"} />
+                              <Detail label="Team Role" value={va.orgRole === "manager" ? "Manager" : "VA"} />
+                              <Detail label="Schedule" value={scheduleLine(va)} />
+                              <Detail label="On Team Since" value={shortDate(va.joinedAt)} />
+                            </div>
+                            <div className="mt-4 border-t border-parchment pt-3">
+                              <VaNotes vaId={va.id} viewerId={data.viewerId} viewerIsOwner={data.viewerIsOwner} />
+                            </div>
+                          </td>
+                        </tr>
+                      )}
+                    </React.Fragment>
+                  );
+                })}
+
+                {pendingVaInvites.map((inv) => {
+                  const expired = new Date(inv.expires_at).getTime() <= Date.now();
+                  const resendKey = `resend-inv-${inv.id}`;
+                  const cancelKey = `cancel-inv-${inv.id}`;
+                  const after = async (ok: boolean) => { if (ok) await loadVaInvites(); };
+                  return (
+                    <React.Fragment key={inv.id}>
+                      <tr>
+                        <td className="px-4 py-3">
+                          <div className="flex items-center gap-2">
+                            <span className="h-3 w-3 shrink-0" />
+                            <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-parchment text-[11px] font-semibold text-bark">@</div>
+                            <span className="font-semibold text-espresso text-[13px] break-all">{inv.email}</span>
+                          </div>
+                        </td>
+                        <td className="px-3 py-3 text-center">
+                          {expired ? <StatusPill tone="expired" label="Expired" /> : <StatusPill tone="invited" label="Invited" />}
+                        </td>
+                        <td className="px-3 py-3 text-stone">—</td>
+                        <td className="px-3 py-3 text-stone">—</td>
+                        <td className="px-3 py-3 text-stone">—</td>
+                        <td className="px-3 py-3 text-stone">—</td>
+                        <td className="px-3 py-3 text-[11px] text-stone whitespace-nowrap">
+                          {expired ? `Link expired ${shortDate(inv.expires_at)}` : `Link works until ${shortDate(inv.expires_at)}`}
+                        </td>
+                        <td className="px-3 py-3">
+                          <div className="flex items-center justify-center gap-1.5">
+                            <button
+                              disabled={busy === resendKey}
+                              onClick={async () => after(await call(resendKey, "/api/organization-invites", "PATCH", { inviteId: inv.id }))}
+                              className={SECONDARY_BTN}
+                            >
+                              Resend
+                            </button>
+                            <button disabled={busy === cancelKey} onClick={() => setConfirming(cancelKey)} className={SECONDARY_BTN}>
+                              Cancel invite
+                            </button>
+                          </div>
+                        </td>
+                      </tr>
+                      {confirming === cancelKey && (
+                        <tr>
+                          <td colSpan={8} className="px-4 py-2">
+                            <ConfirmRow
+                              {...INVITE_CONFIRM}
+                              text={`Cancel the invite to ${inv.email}? The link in their email stops working. You can invite them again later.`}
+                              busy={busy === cancelKey}
+                              onCancel={() => setConfirming(null)}
+                              onConfirm={async () => {
+                                await after(await call(cancelKey, "/api/organization-invites", "DELETE", { inviteId: inv.id }));
+                                setConfirming(null);
+                              }}
+                            />
+                          </td>
+                        </tr>
+                      )}
+                    </React.Fragment>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        </div>
         <p className="text-[11px] text-stone/80">
           A Manager is one of your VAs you trust to help run this team; they get your team&apos;s submission alerts.
-          Their MinuteFlow account itself doesn&apos;t change.
+          Their MinuteFlow account itself doesn&apos;t change. Click a VA to see their details and your notes.
         </p>
       </div>
+    </div>
+  );
+}
+
+const SECONDARY_BTN =
+  "px-3 py-1 rounded-lg text-[10px] font-semibold bg-stone/10 text-stone hover:bg-stone/20 transition-colors disabled:opacity-50 whitespace-nowrap";
+
+function StatusPill({ tone, label }: { tone: "active" | "invited" | "expired"; label: string }) {
+  const cls =
+    tone === "active"
+      ? "bg-sage-soft text-sage"
+      : tone === "invited"
+        ? "bg-amber-50 text-amber-500"
+        : "bg-red-50 text-red-500";
+  const dot = tone === "active" ? "bg-sage" : tone === "invited" ? "bg-amber-500" : "bg-red-500";
+  return (
+    <span className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-[10px] font-semibold ${cls}`}>
+      <span className={`inline-block h-1.5 w-1.5 rounded-full ${dot}`} />
+      {label}
+    </span>
+  );
+}
+
+function Detail({ label, value }: { label: string; value: string }) {
+  return (
+    <div>
+      <span className="text-[10px] font-semibold uppercase tracking-wider text-bark">{label}</span>
+      <p className="mt-0.5 text-espresso font-medium">{value}</p>
     </div>
   );
 }
