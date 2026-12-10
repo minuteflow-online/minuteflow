@@ -254,6 +254,24 @@ export async function vaWorkScope(
 }
 
 /**
+ * Every client-only VA (same rule as vaWorkScope): VAs whose account was made
+ * through a client's VA invite. Agency staff screens leave them out — they
+ * work for that client, not the agency.
+ */
+export async function clientOnlyVaIds(admin: AdminClient): Promise<string[]> {
+  const { data: invites } = await admin
+    .from("invitations")
+    .select("used_by")
+    .not("used_by", "is", null)
+    .not("organization_id", "is", null)
+    .is("org_role", null);
+  const ids = [...new Set((invites ?? []).map((i) => i.used_by as string))];
+  if (ids.length === 0) return [];
+  const { data: vas } = await admin.from("profiles").select("id").eq("role", "va").in("id", ids);
+  return (vas ?? []).map((p) => p.id as string);
+}
+
+/**
  * Everyone on one client team: its owner, its co-admins (client accounts tied
  * to the org) and its active VAs. Who an @everyone / @mention on that team's
  * boards can reach — never the agency at large.

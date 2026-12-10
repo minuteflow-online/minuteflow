@@ -158,6 +158,12 @@ export async function POST(request: Request) {
       employment_type: (invite as { employment_type?: string | null }).employment_type || null,
       requires_extension: (invite as { requires_extension?: boolean }).requires_extension === true,
       extension_popup_shown: false,
+      // A client's VA invite makes a client-only VA: they work for that team,
+      // not the agency, so keep them out of the agency's people filter lists
+      // and its Available Tasks (the server already refuses them its pools).
+      ...((invite as { organization_id?: string | null }).organization_id
+        ? { hidden_from_filters: true, can_see_available_tasks: false }
+        : {}),
     })
     .eq("id", userId);
 
