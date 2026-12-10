@@ -242,7 +242,6 @@ function BasicInfoSection({
   const [form, setForm] = useState({
     full_name: profile.full_name || "",
     username: profile.username || "",
-    department: profile.department || "",
   });
   const [startDate, setStartDate] = useState(dateStarted || "");
 
@@ -250,7 +249,6 @@ function BasicInfoSection({
     setForm({
       full_name: profile.full_name || "",
       username: profile.username || "",
-      department: profile.department || "",
     });
   }, [profile]);
 
@@ -266,7 +264,6 @@ function BasicInfoSection({
       .update({
         full_name: form.full_name.trim(),
         username: form.username.trim(),
-        department: form.department.trim() || null,
         date_started: startDate || null,
       })
       .eq("id", profile.id)
@@ -288,13 +285,13 @@ function BasicInfoSection({
     setEditing(false);
   };
 
-  // Full Name, Username, Department are self-editable here. Role and
+  // Full Name and Username are self-editable here. Department, Role and
   // Assignment are set in Team Management (admin-only) and shown read-only —
-  // a VA can't grant themselves a role or rewrite their own assignment note.
+  // department grants access (IT reviews bug reports, Accounting reaches
+  // financials), so a VA can't change their own any more than their role.
   const fields: { label: string; key: keyof typeof form }[] = [
     { label: "Full Name", key: "full_name" },
     { label: "Username", key: "username" },
-    { label: "Department", key: "department" },
   ];
 
   return (
@@ -337,6 +334,10 @@ function BasicInfoSection({
                     />
                   </div>
                 ))}
+                <div>
+                  <p className="text-[10px] font-semibold text-walnut tracking-wide uppercase mb-1">Department</p>
+                  <p className="text-[13px] text-espresso mt-1.5">{profile.department || "—"}</p>
+                </div>
                 <div>
                   <p className="text-[10px] font-semibold text-walnut tracking-wide uppercase mb-1">Role</p>
                   <p className="text-[13px] text-espresso mt-1.5">{displayRole(profile.role, profile.department) || "—"}</p>
@@ -389,6 +390,10 @@ function BasicInfoSection({
                     <p className="text-[13px] text-espresso mt-0.5">{form[key] || "—"}</p>
                   </div>
                 ))}
+                <div>
+                  <p className="text-[10px] font-semibold text-walnut tracking-wide uppercase">Department</p>
+                  <p className="text-[13px] text-espresso mt-0.5">{profile.department || "—"}</p>
+                </div>
                 <div>
                   <p className="text-[10px] font-semibold text-walnut tracking-wide uppercase">Role</p>
                   <p className="text-[13px] text-espresso mt-0.5">{displayRole(profile.role, profile.department) || "—"}</p>
