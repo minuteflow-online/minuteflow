@@ -133,10 +133,13 @@ export async function POST(request: Request) {
       city: gcash_city || "",
     };
   } else if (payment_method === "bank" && (bank_name || bank_account_number)) {
+    // Same field names the profile screens read and save ({ bank, account,
+    // name }) — this used to write bank_name/account_number/account_name,
+    // which showed as blank everywhere.
     paymentAccounts.bank_deposit = {
-      bank_name: bank_name || "",
-      account_number: bank_account_number || "",
-      account_name: bank_account_name || "",
+      bank: bank_name || "",
+      account: bank_account_number || "",
+      name: bank_account_name || "",
     };
   }
 
