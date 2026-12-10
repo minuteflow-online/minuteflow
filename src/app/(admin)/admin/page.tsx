@@ -79,6 +79,7 @@ import { hasFinancialAccess, hasAdminPanelAccess, hasAccountsClientsAccess, canG
 import { shownInFilters } from "@/lib/filterVisibility";
 import { loadAllPaymentAccounts } from "@/lib/paymentAccounts";
 import { withPayRates } from "@/lib/profilePayRate";
+import { fetchClientOnlyVas, type ClientOnlyVa } from "@/lib/clientOnlyVas";
 
 // Each of these renders behind its own `activeTab === "..."` check below, so
 // only one is ever visible at a time — but all 15 used to load eagerly on
@@ -565,6 +566,7 @@ export default function AdminPage() {
 
   // Data state
   const [profiles, setProfiles] = useState<Profile[]>([]);
+  const [clientOnlyVas, setClientOnlyVas] = useState<ClientOnlyVa[]>([]);
   const [sessions, setSessions] = useState<Session[]>([]);
   const [logs, setLogs] = useState<TimeLog[]>([]);
   const [allScreenshots, setAllScreenshots] = useState<TaskScreenshot[]>([]);
@@ -804,9 +806,13 @@ export default function AdminPage() {
     // (Team Management, Overview counts, Paystubs, Invoices pickers).
     // Pay amounts likewise come from the private pay table, not profiles.
     const profilesWithPay = await withPayRates(supabase, (profilesRes.data ?? []) as Profile[]);
+    // Client-only VAs (joined through a client's invite) work for that client
+    // team, not the agency: listed apart, in Team Management's Client-only VAs.
+    const clientOnly = await fetchClientOnlyVas();
+    setClientOnlyVas(clientOnly.vas);
     setProfiles(
       profilesWithPay
-        .filter((p) => p.role !== "client")
+        .filter((p) => p.role !== "client" && !clientOnly.ids.has(p.id))
         .map((p) => ({ ...p, payment_accounts: paymentByProfile.get(p.id) ?? null }))
     );
     setSessions((sessionsRes.data ?? []) as Session[]);
@@ -1758,6 +1764,7 @@ export default function AdminPage() {
           {activeTab === "team" && (
             <TeamManagementTab
               profiles={profiles}
+              clientOnlyVas={clientOnlyVas}
               fetchData={fetchData}
               orgTimezone={orgTimezone}
               isFullAdmin={isFullAdmin}
@@ -2599,6 +2606,7 @@ type StoredTeamManagementFilters = {
 
 function TeamManagementTab({
   profiles,
+  clientOnlyVas,
   fetchData,
   orgTimezone,
   isFullAdmin,
@@ -2606,6 +2614,7 @@ function TeamManagementTab({
   currentUserId,
 }: {
   profiles: Profile[];
+  clientOnlyVas: ClientOnlyVa[];
   fetchData: () => void;
   orgTimezone: string;
   isFullAdmin: boolean;
@@ -2613,6 +2622,7 @@ function TeamManagementTab({
   currentUserId: string | null;
 }) {
   const [showAddForm, setShowAddForm] = useState(false);
+  const [showClientOnly, setShowClientOnly] = useState(true);
   const [addLoading, setAddLoading] = useState(false);
   const [addError, setAddError] = useState("");
   const [addSuccess, setAddSuccess] = useState("");
@@ -4310,6 +4320,97 @@ For when their desktop app is broken — they'll be able to start or resume a ta
           </table>
         </div>
       </div>
+
+      {/* Client-only VAs: joined through a client's invite and work only for
+          that client team, so they're kept out of the agency table above. */}
+      {clientOnlyVas.length > 0 && (
+        <div className="mt-6">
+          <button
+            onClick={() => setShowClientOnly((v) => !v)}
+            className="mb-3 flex items-center gap-2 text-[13px] text-bark hover:text-espresso transition-colors cursor-pointer"
+          >
+            <svg className={`h-3 w-3 shrink-0 transition-transform ${showClientOnly ? "rotate-90" : ""}`} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+              <path d="M9 18l6-6-6-6" />
+            </svg>
+            <span className="font-semibold text-espresso whitespace-nowrap">Client-only VAs ({clientOnlyVas.length})</span>
+            <span className="text-left">· joined through a client&apos;s invite, work only for that client</span>
+          </button>
+          {showClientOnly && (
+            <div className="rounded-xl border border-sand bg-white overflow-hidden">
+              <div className="overflow-x-auto">
+                <table className="w-full text-left text-[12px]">
+                  <thead>
+                    <tr className="border-b border-parchment bg-parchment/30">
+                      {["Name", "Status", "Email", "Client Teams", "Joined"].map((label) => (
+                        <th key={label} className={`${label === "Name" ? "px-4" : "px-3"} py-2.5 text-[10px] font-semibold uppercase tracking-wider text-bark whitespace-nowrap`}>
+                          {label}
+                        </th>
+                      ))}
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-parchment">
+                    {clientOnlyVas.map((va) => (
+                      <tr key={va.id} className="hover:bg-parchment/20 transition-colors">
+                        <td className="px-4 py-3">
+                          <div className="flex items-center gap-2">
+                            {va.avatarUrl ? (
+                              // eslint-disable-next-line @next/next/no-img-element
+                              <img src={va.avatarUrl} alt="" className="h-7 w-7 shrink-0 rounded-full object-cover" />
+                            ) : (
+                              <div
+                                className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-[10px] font-bold text-white"
+                                style={{ backgroundColor: getAvatarColor(va.id) }}
+                              >
+                                {getInitials(va.fullName)}
+                              </div>
+                            )}
+                            <span className="font-semibold text-espresso text-[13px]">{va.fullName}</span>
+                          </div>
+                        </td>
+                        <td className="px-3 py-3">
+                          <span
+                            className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-[10px] font-semibold ${
+                              va.isActive ? "bg-sage-soft text-sage" : "bg-parchment text-stone"
+                            }`}
+                          >
+                            <span className={`inline-block h-1.5 w-1.5 rounded-full ${va.isActive ? "bg-sage" : "bg-stone"}`} />
+                            {va.isActive ? "Active" : "Inactive"}
+                          </span>
+                        </td>
+                        <td className="px-3 py-3 text-bark">{va.email ?? "—"}</td>
+                        <td className="px-3 py-3">
+                          {va.teams.length === 0 ? (
+                            <span className="text-stone">No client team</span>
+                          ) : (
+                            <div className="flex flex-wrap gap-1">
+                              {va.teams.map((t) => (
+                                <span
+                                  key={t.name}
+                                  className={`text-[10px] font-semibold px-2 py-[2px] rounded-full border ${
+                                    t.status === "active"
+                                      ? "bg-slate-blue-soft text-slate-blue border-slate-blue/20"
+                                      : "bg-amber-50 text-amber-500 border-amber-200"
+                                  }`}
+                                  title={t.status === "active" ? "On this client's team" : "Invited, hasn't accepted yet"}
+                                >
+                                  {t.name}{t.status === "active" ? "" : " (invited)"}
+                                </span>
+                              ))}
+                            </div>
+                          )}
+                        </td>
+                        <td className="px-3 py-3 text-[11px] text-stone whitespace-nowrap">
+                          {new Date(va.joinedAt).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric", timeZone: orgTimezone })}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          )}
+        </div>
+      )}
 
       {/* ── Team Assignment Modal ──────────────────────────────── */}
       {teamAssignTarget && (

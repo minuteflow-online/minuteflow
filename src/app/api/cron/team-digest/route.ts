@@ -5,6 +5,7 @@ import { notifyVaPrivately } from "@/lib/vaNotify";
 import { sendTelegram, sendTelegramTo, sendTelegramSticker, telegramEnabled, esc } from "@/lib/telegram";
 import { createClient as createServiceClient } from "@supabase/supabase-js";
 import { ORG_TIMEZONE } from "@/lib/taskSchedule";
+import { clientOnlyVaIds } from "@/lib/clientAdminAccess";
 
 export const dynamic = "force-dynamic";
 
@@ -67,7 +68,7 @@ export async function GET(request: NextRequest) {
     );
     const { data: team } = await admin
       .from("profiles")
-      .select("full_name, username, telegram_chat_id")
+      .select("id, full_name, username, telegram_chat_id")
       .eq("is_active", true)
       // The team meeting is for agency staff. Client accounts (and their
       // co-admins) are active profiles too, and were being DMed it.
@@ -76,7 +77,9 @@ export async function GET(request: NextRequest) {
 
     let dmSent = 0;
     const unlinked: string[] = [];
-    for (const person of team ?? []) {
+    // Client-only VAs work for a client team, not the agency — not invited to its meeting.
+    const clientOnly = new Set(await clientOnlyVaIds(admin));
+    for (const person of (team ?? []).filter((p) => !clientOnly.has(p.id as string))) {
       const name = (person.full_name as string) || (person.username as string) || "Someone";
       if (!person.telegram_chat_id) {
         unlinked.push(name);

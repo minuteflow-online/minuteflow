@@ -44,6 +44,7 @@ import { normalizePosition } from "@/types/database";
 import { clockInBlockedReason, isWindowsBrowser, windowsWebBlockedReason } from "@/lib/clockInAccess";
 import { cappedCloseTime } from "@/lib/cappedCloseTime";
 import { shownInFilters } from "@/lib/filterVisibility";
+import { fetchClientOnlyVas } from "@/lib/clientOnlyVas";
 
 type DashboardTaskFormData = TaskFormData & { _skipClockIn?: boolean; _assignedTaskId?: number; _todoLabel?: string; _noSwitchConfirm?: boolean };
 
@@ -671,10 +672,12 @@ export default function DashboardPage() {
         (allSessionsRes.data as Session[]).forEach((s) =>
           sessionsMap.set(s.user_id, s)
         );
+        // Client-only VAs work for a client team, not the agency.
+        const { ids: clientOnlyIds } = await fetchClientOnlyVas();
         const members = (allProfilesRes.data as Profile[])
           // A client isn't a team member — without this, every client who
           // signs up would show up mixed into the internal staff roster.
-          .filter((p) => p.is_active !== false && p.role !== "client")
+          .filter((p) => p.is_active !== false && p.role !== "client" && !clientOnlyIds.has(p.id))
           .map((p) => ({
             profile: p,
             session: sessionsMap.get(p.id) || null,

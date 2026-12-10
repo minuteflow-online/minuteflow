@@ -24,6 +24,7 @@ import RevisionBadge from "@/components/RevisionBadge";
 import { useRevisionByLogId } from "@/hooks/useRevisionByLogId";
 import { shownInFilters } from "@/lib/filterVisibility";
 import { withPayRates } from "@/lib/profilePayRate";
+import { fetchClientOnlyVas } from "@/lib/clientOnlyVas";
 
 /* ── Types ────────────────────────────────────────────────── */
 
@@ -398,7 +399,9 @@ export default function TeamPage() {
     const allProfiles = await withPayRates(supabase, (profilesRes.data ?? []) as Profile[]);
     // A client isn't a team member — without this, every client who signs up
     // would show up mixed into the internal staff roster.
-    const profiles = allProfiles.filter((p) => p.is_active !== false && p.role !== "client");
+    // Nor is a client-only VA (joined through a client's invite; works for that team).
+    const { ids: clientOnlyIds } = await fetchClientOnlyVas();
+    const profiles = allProfiles.filter((p) => p.is_active !== false && p.role !== "client" && !clientOnlyIds.has(p.id));
     const sessions = (sessionsRes.data ?? []) as Session[];
     const logs = (logsRes.data ?? []) as TimeLog[];
     const screenshots = (screenshotsRes.data ?? []) as TaskScreenshot[];

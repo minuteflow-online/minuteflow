@@ -1,6 +1,7 @@
 import { createClient as createAdminClient } from "@supabase/supabase-js";
 import { notifyVaPrivately } from "./vaNotify";
 import { esc } from "./telegram";
+import { clientOnlyVaIds } from "./clientAdminAccess";
 
 function serviceClient() {
   return createAdminClient(
@@ -60,6 +61,9 @@ export async function notifyMentions(opts: {
     // account — they're only reachable from their own team's boards, which
     // pass restrictToIds.
     members = members.filter((p) => p.role !== "client");
+    // ...nor a client-only VA, who works for a client team, not the agency.
+    const clientOnly = new Set(await clientOnlyVaIds(supabase));
+    if (clientOnly.size > 0) members = members.filter((p) => !clientOnly.has(p.id));
   }
   if (members.length === 0) return new Set();
 
