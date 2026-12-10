@@ -4504,11 +4504,11 @@ For when their desktop app is broken — they'll be able to start or resume a ta
                     <input
                       type="text"
                       placeholder="e.g. BDO, BPI"
-                      value={paymentAccountsForm.bank_deposit?.bank_name ?? ""}
+                      value={paymentAccountsForm.bank_deposit?.bank ?? paymentAccountsForm.bank_transfer?.bank ?? ""}
                       onChange={(e) => setPaymentAccountsForm((f) => ({
                         ...f,
-                        bank_deposit: { ...f.bank_deposit, bank_name: e.target.value },
-                        bank_transfer: { ...f.bank_transfer, bank_name: e.target.value },
+                        bank_deposit: { ...f.bank_deposit, bank: e.target.value },
+                        bank_transfer: { ...f.bank_transfer, bank: e.target.value },
                       }))}
                       className="w-full border border-linen rounded-lg px-3 py-1.5 text-sm text-bark bg-white focus:outline-none focus:ring-2 focus:ring-terracotta/30"
                     />
@@ -4518,11 +4518,11 @@ For when their desktop app is broken — they'll be able to start or resume a ta
                     <input
                       type="text"
                       placeholder="XXXXXXXXXXXX"
-                      value={paymentAccountsForm.bank_deposit?.account_number ?? ""}
+                      value={paymentAccountsForm.bank_deposit?.account ?? paymentAccountsForm.bank_transfer?.account ?? ""}
                       onChange={(e) => setPaymentAccountsForm((f) => ({
                         ...f,
-                        bank_deposit: { ...f.bank_deposit, account_number: e.target.value },
-                        bank_transfer: { ...f.bank_transfer, account_number: e.target.value },
+                        bank_deposit: { ...f.bank_deposit, account: e.target.value },
+                        bank_transfer: { ...f.bank_transfer, account: e.target.value },
                       }))}
                       className="w-full border border-linen rounded-lg px-3 py-1.5 text-sm text-bark bg-white focus:outline-none focus:ring-2 focus:ring-terracotta/30"
                     />
@@ -4533,11 +4533,11 @@ For when their desktop app is broken — they'll be able to start or resume a ta
                   <input
                     type="text"
                     placeholder="Full name on bank account"
-                    value={paymentAccountsForm.bank_deposit?.account_name ?? ""}
+                    value={paymentAccountsForm.bank_deposit?.name ?? paymentAccountsForm.bank_transfer?.name ?? ""}
                     onChange={(e) => setPaymentAccountsForm((f) => ({
                       ...f,
-                      bank_deposit: { ...f.bank_deposit, account_name: e.target.value },
-                      bank_transfer: { ...f.bank_transfer, account_name: e.target.value },
+                      bank_deposit: { ...f.bank_deposit, name: e.target.value },
+                      bank_transfer: { ...f.bank_transfer, name: e.target.value },
                     }))}
                     className="w-full border border-linen rounded-lg px-3 py-1.5 text-sm text-bark bg-white focus:outline-none focus:ring-2 focus:ring-terracotta/30"
                   />
