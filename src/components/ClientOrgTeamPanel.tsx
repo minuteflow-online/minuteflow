@@ -30,6 +30,7 @@ type TeamData = {
 };
 type Note = { id: number; body: string; createdAt: string; authorId: string | null; authorName: string };
 
+const INVITE_CONFIRM = { confirmLabel: "Yes, cancel invite", busyLabel: "Cancelling…", cancelLabel: "Keep invite" };
 const BADGE = "shrink-0 text-[10px] font-semibold px-2 py-[2px] rounded-full border";
 
 function shortDate(iso: string | null): string {
@@ -83,11 +84,11 @@ export default function ClientOrgTeamPanel() {
   // is the read-only staff TeamSidebar). New-account invites aren't org
   // members yet, so they come from /api/organization-invites.
   const [vaInviteEmail, setVaInviteEmail] = useState("");
-  const [pendingVaInvites, setPendingVaInvites] = useState<{ id: string; email: string }[]>([]);
+  const [pendingVaInvites, setPendingVaInvites] = useState<{ id: string; email: string; expires_at: string }[]>([]);
   const loadVaInvites = useCallback(async () => {
     const res = await fetch("/api/organization-invites", { cache: "no-store" });
     if (res.ok) {
-      const json = (await res.json()) as { pendingInvites?: { id: string; email: string }[] };
+      const json = (await res.json()) as { pendingInvites?: { id: string; email: string; expires_at: string }[] };
       setPendingVaInvites(json.pendingInvites ?? []);
     }
   }, []);
@@ -296,13 +297,22 @@ export default function ClientOrgTeamPanel() {
                         Invited
                       </span>
                     )}
+                    {va.status === "invited" && (
+                      <button
+                        disabled={busy === `resend-${va.id}`}
+                        onClick={() => void call(`resend-${va.id}`, "/api/organization-invites", "PATCH", { vaId: va.id })}
+                        className="px-3 py-1 rounded-lg text-[10px] font-semibold bg-stone/10 text-stone hover:bg-stone/20 transition-colors disabled:opacity-50"
+                      >
+                        Resend
+                      </button>
+                    )}
                     {confirming !== `remove-${va.id}` && (
                       <button
                         disabled={busy === `remove-${va.id}`}
                         onClick={() => setConfirming(`remove-${va.id}`)}
                         className="px-3 py-1 rounded-lg text-[10px] font-semibold bg-stone/10 text-stone hover:bg-stone/20 transition-colors disabled:opacity-50"
                       >
-                        Remove
+                        {va.status === "invited" ? "Cancel invite" : "Remove"}
                       </button>
                     )}
                   </div>
@@ -310,7 +320,10 @@ export default function ClientOrgTeamPanel() {
 
                 {confirming === `remove-${va.id}` && (
                   <ConfirmRow
-                    text={`Take ${va.fullName} off your team? They'll also come off any of your tasks that aren't finished yet, and you'll lose access to their work for you.`}
+                    {...(va.status === "invited" ? INVITE_CONFIRM : {})}
+                    text={va.status === "invited"
+                      ? `Cancel your invite to ${va.fullName}? It disappears from their dashboard. You can invite them again later.`
+                      : `Take ${va.fullName} off your team? They'll also come off any of your tasks that aren't finished yet, and you'll lose access to their work for you.`}
                     busy={busy === `remove-${va.id}`}
                     onCancel={() => setConfirming(null)}
                     onConfirm={async () => {
@@ -345,14 +358,63 @@ export default function ClientOrgTeamPanel() {
         )}
         {pendingVaInvites.length > 0 && (
           <div className="space-y-1.5">
-            {pendingVaInvites.map((inv) => (
-              <div key={inv.id} className="flex items-center justify-between gap-2 py-2.5 px-3 rounded-lg border border-sand bg-white">
-                <span className="truncate text-[13px] font-semibold text-espresso leading-tight">{inv.email}</span>
-                <span className={`${BADGE} bg-amber-50 text-amber-500 border-amber-200`} title="Waiting for them to sign up">
-                  Invited
-                </span>
-              </div>
-            ))}
+            {pendingVaInvites.map((inv) => {
+              const expired = new Date(inv.expires_at).getTime() <= Date.now();
+              const resendKey = `resend-inv-${inv.id}`;
+              const cancelKey = `cancel-inv-${inv.id}`;
+              const after = async (ok: boolean) => { if (ok) await loadVaInvites(); };
+              return (
+                <div key={inv.id} className="flex flex-col gap-1.5 py-2.5 px-3 rounded-lg border border-sand bg-white">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="truncate text-[13px] font-semibold text-espresso leading-tight">{inv.email}</span>
+                    <div className="flex shrink-0 items-center gap-2">
+                      {expired ? (
+                        <span className={`${BADGE} bg-red-50 text-red-500 border-red-200`} title="The signup link no longer works">
+                          Expired
+                        </span>
+                      ) : (
+                        <span className={`${BADGE} bg-amber-50 text-amber-500 border-amber-200`} title="Waiting for them to sign up">
+                          Invited
+                        </span>
+                      )}
+                      <button
+                        disabled={busy === resendKey}
+                        onClick={async () => after(await call(resendKey, "/api/organization-invites", "PATCH", { inviteId: inv.id }))}
+                        className="px-3 py-1 rounded-lg text-[10px] font-semibold bg-stone/10 text-stone hover:bg-stone/20 transition-colors disabled:opacity-50"
+                      >
+                        Resend
+                      </button>
+                      {confirming !== cancelKey && (
+                        <button
+                          disabled={busy === cancelKey}
+                          onClick={() => setConfirming(cancelKey)}
+                          className="px-3 py-1 rounded-lg text-[10px] font-semibold bg-stone/10 text-stone hover:bg-stone/20 transition-colors disabled:opacity-50"
+                        >
+                          Cancel invite
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                  {confirming === cancelKey && (
+                    <ConfirmRow
+                      {...INVITE_CONFIRM}
+                      text={`Cancel the invite to ${inv.email}? The link in their email stops working. You can invite them again later.`}
+                      busy={busy === cancelKey}
+                      onCancel={() => setConfirming(null)}
+                      onConfirm={async () => {
+                        await after(await call(cancelKey, "/api/organization-invites", "DELETE", { inviteId: inv.id }));
+                        setConfirming(null);
+                      }}
+                    />
+                  )}
+                  <div className="text-[11px] text-stone/80">
+                    {expired
+                      ? `Link expired ${shortDate(inv.expires_at)} — resend for a fresh one`
+                      : `Waiting for them to sign up · link works until ${shortDate(inv.expires_at)}`}
+                  </div>
+                </div>
+              );
+            })}
           </div>
         )}
 
@@ -397,11 +459,17 @@ function ConfirmRow({
   busy,
   onConfirm,
   onCancel,
+  confirmLabel = "Yes, remove",
+  busyLabel = "Removing…",
+  cancelLabel = "Cancel",
 }: {
   text: string;
   busy: boolean;
   onConfirm: () => void;
   onCancel: () => void;
+  confirmLabel?: string;
+  busyLabel?: string;
+  cancelLabel?: string;
 }) {
   return (
     <div className="w-full flex flex-wrap items-center justify-between gap-2 rounded-lg bg-terracotta-soft px-3 py-2">
@@ -412,14 +480,14 @@ function ConfirmRow({
           disabled={busy}
           className="px-3 py-1 rounded-lg text-[10px] font-semibold bg-stone/10 text-stone hover:bg-stone/20 transition-colors disabled:opacity-50"
         >
-          Cancel
+          {cancelLabel}
         </button>
         <button
           onClick={onConfirm}
           disabled={busy}
           className="px-3 py-1 rounded-lg bg-terracotta text-white text-[11px] font-semibold hover:bg-terracotta/90 transition-colors disabled:opacity-50"
         >
-          {busy ? "Removing…" : "Yes, remove"}
+          {busy ? busyLabel : confirmLabel}
         </button>
       </div>
     </div>

@@ -141,38 +141,23 @@ export async function POST(request: Request) {
       return Response.json({ error: memberError.message }, { status: 500 });
     }
 
-    await notifyOne(adminClient, {
-      targetUserId: existingUser.id,
-      senderId: userId,
-      content: `${orgName || "A client"} invited you to join their team. Accept or decline it on your dashboard.`,
-      telegram: `${orgName || "A client"} invited you to join their team on MinuteFlow. Open your dashboard to accept or decline.`,
-      topic: "org_invite",
-      linkPath: "/dashboard",
-    });
-
-    const html = buildInvitedToTeamEmail({ orgName });
-    await sendResendEmailAlways(
-      {
-        method: "POST",
-        headers: {
-          Authorization: `Bearer ${RESEND_API_KEY}`,
-          "Content-Type": "application/json",
-        },
-        body: JSON.stringify({
-          from: "MinuteFlow <noreply@minuteflow.click>",
-          to: [normalizedEmail],
-          subject: `${orgName} invited you to their team on MinuteFlow`,
-          html,
-        }),
-      },
-      { type: "org_invite", label: normalizedEmail, sublabel: "Invited existing user" }
-    ).catch(() => {});
+    await notifyExistingVa(adminClient, { vaId: existingUser.id, email: normalizedEmail, senderId: userId, orgName });
 
     return Response.json({ success: true, message: inviteSentMessage(email) });
   }
 
   // No existing account — invite through the normal signup wizard, tagged to this org.
   const now = new Date().toISOString();
+
+  // An expired, never-used invite from this org for the same email is
+  // replaced rather than left listed beside the new one.
+  await adminClient
+    .from("invitations")
+    .delete()
+    .eq("organization_id", organizationId)
+    .eq("email", normalizedEmail)
+    .is("used_at", null)
+    .lte("expires_at", now);
   const { data: existingInvite } = await adminClient
     .from("invitations")
     .select("id")
@@ -190,7 +175,7 @@ export async function POST(request: Request) {
   }
 
   const code = randomBytes(12).toString("hex");
-  const expiresAt = new Date(Date.now() + 72 * 60 * 60 * 1000).toISOString();
+  const expiresAt = new Date(Date.now() + INVITE_TTL_MS).toISOString();
 
   const { error: insertError } = await adminClient.from("invitations").insert({
     email: normalizedEmail,
@@ -205,24 +190,7 @@ export async function POST(request: Request) {
   }
 
   const inviteUrl = `${SITE_URL}/invite?code=${code}`;
-  const html = buildOrgInviteEmail({ orgName, inviteUrl });
-
-  const resendRes = await sendResendEmailAlways(
-    {
-      method: "POST",
-      headers: {
-        Authorization: `Bearer ${RESEND_API_KEY}`,
-        "Content-Type": "application/json",
-      },
-      body: JSON.stringify({
-        from: "MinuteFlow <noreply@minuteflow.click>",
-        to: [normalizedEmail],
-        subject: `You're invited to join ${orgName} on MinuteFlow`,
-        html,
-      }),
-    },
-    { type: "org_invite", label: normalizedEmail, sublabel: orgName }
-  );
+  const resendRes = await sendSignupInviteEmail({ email: normalizedEmail, orgName, inviteUrl });
 
   if (!resendRes.ok) {
     return Response.json({
@@ -243,7 +211,8 @@ function inviteSentMessage(email: string): string {
 /**
  * GET /api/organization-invites
  * Client only — lists this org's roster: active/invited members plus any
- * pending (not-yet-accepted) invitations.
+ * signup invitations not used yet, expired ones included (with expires_at)
+ * so the client can resend or cancel them.
  */
 export async function GET() {
   const authResult = await verifyClient();
@@ -266,9 +235,169 @@ export async function GET() {
     .select("id, email, created_at, expires_at")
     .eq("organization_id", organizationId)
     .is("used_at", null)
-    .gt("expires_at", new Date().toISOString());
+    .order("created_at", { ascending: true });
 
   return Response.json({ members: members ?? [], pendingInvites: pendingInvites ?? [] });
+}
+
+const INVITE_TTL_MS = 72 * 60 * 60 * 1000;
+/** Resend is refused this soon after the last send, so a double-click or an impatient client can't flood someone's inbox. */
+const RESEND_COOLDOWN_MS = 5 * 60 * 1000;
+const UUID = /^[0-9a-f-]{36}$/i;
+
+/**
+ * PATCH /api/organization-invites — resend one of this org's pending invites.
+ * Body: { inviteId } for a signup invite (fresh link, valid another 72 h; the
+ * old link stops working) or { vaId } for an existing VA still "invited"
+ * (the bell notification and email go out again).
+ */
+export async function PATCH(request: Request) {
+  const authResult = await verifyClient();
+  if (authResult instanceof Response) return authResult;
+  const { userId, organizationId, orgName } = authResult;
+  const { inviteId, vaId } = (await request.json().catch(() => ({}))) as { inviteId?: unknown; vaId?: unknown };
+  const admin = makeAdminClient();
+
+  if (typeof inviteId === "string" && UUID.test(inviteId)) {
+    const { data: invite } = await admin
+      .from("invitations")
+      .select("id, email, expires_at")
+      .eq("id", inviteId)
+      .eq("organization_id", organizationId)
+      .is("used_at", null)
+      .maybeSingle();
+    if (!invite) return Response.json({ error: "That invite isn't pending anymore." }, { status: 404 });
+
+    const lastSentAt = new Date(invite.expires_at as string).getTime() - INVITE_TTL_MS;
+    if (Date.now() - lastSentAt < RESEND_COOLDOWN_MS) {
+      return Response.json({ error: "That invite was just sent. Give it a few minutes before resending." }, { status: 429 });
+    }
+
+    const code = randomBytes(12).toString("hex");
+    const { error } = await admin
+      .from("invitations")
+      .update({ code, expires_at: new Date(Date.now() + INVITE_TTL_MS).toISOString() })
+      .eq("id", invite.id);
+    if (error) return Response.json({ error: error.message }, { status: 500 });
+
+    const inviteUrl = `${SITE_URL}/invite?code=${code}`;
+    const res = await sendSignupInviteEmail({ email: invite.email as string, orgName, inviteUrl });
+    if (!res.ok) {
+      return Response.json({ success: true, warning: "Invite renewed but the email failed to send. Copy the link manually.", inviteUrl });
+    }
+    return Response.json({ success: true, message: `Invite resent to ${invite.email}. The new link works for 72 hours.` });
+  }
+
+  if (typeof vaId === "string" && UUID.test(vaId)) {
+    const { data: member } = await admin
+      .from("organization_members")
+      .select("id")
+      .eq("organization_id", organizationId)
+      .eq("va_id", vaId)
+      .eq("status", "invited")
+      .maybeSingle();
+    if (!member) return Response.json({ error: "That invite isn't pending anymore." }, { status: 404 });
+
+    const { data: recent } = await admin
+      .from("messages")
+      .select("id")
+      .eq("target_user_id", vaId)
+      .eq("kind", "org_invite")
+      .gt("created_at", new Date(Date.now() - RESEND_COOLDOWN_MS).toISOString())
+      .limit(1);
+    if (recent && recent.length > 0) {
+      return Response.json({ error: "That invite was just sent. Give it a few minutes before resending." }, { status: 429 });
+    }
+
+    const { data: authUser } = await admin.auth.admin.getUserById(vaId);
+    const email = authUser?.user?.email?.toLowerCase();
+    if (!email) return Response.json({ error: "Couldn't resend that invite." }, { status: 500 });
+
+    await notifyExistingVa(admin, { vaId, email, senderId: userId, orgName });
+    return Response.json({ success: true, message: "Invite resent." });
+  }
+
+  return Response.json({ error: "inviteId or vaId is required" }, { status: 400 });
+}
+
+/**
+ * DELETE /api/organization-invites — cancel a signup invite.
+ * Body: { inviteId }. The link stops working at once. (An existing VA's
+ * invite is cancelled through DELETE /api/client-admin/team, same as Remove.)
+ */
+export async function DELETE(request: Request) {
+  const authResult = await verifyClient();
+  if (authResult instanceof Response) return authResult;
+  const { organizationId } = authResult;
+  const { inviteId } = (await request.json().catch(() => ({}))) as { inviteId?: unknown };
+  if (typeof inviteId !== "string" || !UUID.test(inviteId)) {
+    return Response.json({ error: "inviteId is required" }, { status: 400 });
+  }
+
+  const { data: removed, error } = await makeAdminClient()
+    .from("invitations")
+    .delete()
+    .eq("id", inviteId)
+    .eq("organization_id", organizationId)
+    .is("used_at", null)
+    .select("id");
+  if (error) return Response.json({ error: error.message }, { status: 500 });
+  if (!removed || removed.length === 0) {
+    return Response.json({ error: "That invite isn't pending anymore." }, { status: 404 });
+  }
+  return Response.json({ success: true, message: "Invite cancelled. The link no longer works." });
+}
+
+/** Bell notification + email telling an existing VA about a team invite. */
+async function notifyExistingVa(
+  admin: SupabaseClient,
+  { vaId, email, senderId, orgName }: { vaId: string; email: string; senderId: string; orgName: string }
+) {
+  await notifyOne(admin, {
+    targetUserId: vaId,
+    senderId,
+    content: `${orgName || "A client"} invited you to join their team. Accept or decline it on your dashboard.`,
+    telegram: `${orgName || "A client"} invited you to join their team on MinuteFlow. Open your dashboard to accept or decline.`,
+    topic: "org_invite",
+    linkPath: "/dashboard",
+  });
+
+  await sendResendEmailAlways(
+    {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${RESEND_API_KEY}`,
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({
+        from: "MinuteFlow <noreply@minuteflow.click>",
+        to: [email],
+        subject: `${orgName} invited you to their team on MinuteFlow`,
+        html: buildInvitedToTeamEmail({ orgName }),
+      }),
+    },
+    { type: "org_invite", label: email, sublabel: "Invited existing user" }
+  ).catch(() => {});
+}
+
+/** The "create your account" email for a signup invite. */
+function sendSignupInviteEmail({ email, orgName, inviteUrl }: { email: string; orgName: string; inviteUrl: string }) {
+  return sendResendEmailAlways(
+    {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${RESEND_API_KEY}`,
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({
+        from: "MinuteFlow <noreply@minuteflow.click>",
+        to: [email],
+        subject: `You're invited to join ${orgName} on MinuteFlow`,
+        html: buildOrgInviteEmail({ orgName, inviteUrl }),
+      }),
+    },
+    { type: "org_invite", label: email, sublabel: orgName }
+  );
 }
 
 function buildOrgInviteEmail({ orgName: rawOrgName, inviteUrl }: { orgName: string; inviteUrl: string }): string {
