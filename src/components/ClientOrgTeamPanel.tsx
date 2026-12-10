@@ -354,7 +354,7 @@ export default function ClientOrgTeamPanel() {
                               <path d="M9 18l6-6-6-6" />
                             </svg>
                             <Avatar name={va.fullName} url={va.avatarUrl} seed={va.id} />
-                            <span className="font-semibold text-espresso text-[13px]">{va.fullName}</span>
+                            <span className="whitespace-nowrap font-semibold text-espresso text-[13px]">{va.fullName}</span>
                           </div>
                         </td>
                         <td className="px-3 py-3 text-center">
@@ -436,7 +436,7 @@ export default function ClientOrgTeamPanel() {
                               <Detail label="Schedule" value={scheduleLine(va)} />
                               <Detail label="On Team Since" value={shortDate(va.joinedAt)} />
                             </div>
-                            <div className="mt-4 border-t border-parchment pt-3">
+                            <div className="mt-4 border-t border-parchment pt-3">
                               <VaNotes vaId={va.id} viewerId={data.viewerId} viewerIsOwner={data.viewerIsOwner} />
                             </div>
                           </td>
@@ -458,7 +458,7 @@ export default function ClientOrgTeamPanel() {
                           <div className="flex items-center gap-2">
                             <span className="h-3 w-3 shrink-0" />
                             <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-parchment text-[11px] font-semibold text-bark">@</div>
-                            <span className="font-semibold text-espresso text-[13px] break-all">{inv.email}</span>
+                            <span className="block max-w-[260px] truncate font-semibold text-espresso text-[13px]" title={inv.email}>{inv.email}</span>
                           </div>
                         </td>
                         <td className="px-3 py-3 text-center">
