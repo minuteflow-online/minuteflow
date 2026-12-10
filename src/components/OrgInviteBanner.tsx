@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
+import { ORG_INVITE_EVENT } from "@/lib/orgInviteEvents";
 
 type PendingInvite = {
   id: string;
@@ -33,6 +34,13 @@ export default function OrgInviteBanner() {
 
   useEffect(() => {
     load();
+    // The bell announces a new invite (live, or when it's clicked) — re-check
+    // so it appears without a refresh, and bring it into view.
+    const onInvite = () => {
+      void load().then(() => window.scrollTo({ top: 0, behavior: "smooth" }));
+    };
+    window.addEventListener(ORG_INVITE_EVENT, onInvite);
+    return () => window.removeEventListener(ORG_INVITE_EVENT, onInvite);
   }, [load]);
 
   const respond = async (invite: PendingInvite, action: "accept" | "decline") => {

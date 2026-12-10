@@ -1,4 +1,5 @@
 import { createClient as createAdminClient } from "@supabase/supabase-js";
+import { notifyOne } from "@/lib/notifyOne";
 
 export const dynamic = "force-dynamic";
 
@@ -186,6 +187,20 @@ export async function POST(request: Request) {
       invited_by: (invite as { invited_by?: string | null }).invited_by ?? null,
       joined_at: now,
     });
+
+    // Tell the client who sent the invite — an existing VA's Accept already
+    // does this (organization-invites/respond); a brand-new signup didn't.
+    const inviterId = (invite as { invited_by?: string | null }).invited_by;
+    if (inviterId) {
+      await notifyOne(adminClient, {
+        targetUserId: inviterId,
+        senderId: userId,
+        content: `${full_name} joined your team.`,
+        telegram: `${full_name} accepted your invite and joined your team on MinuteFlow.`,
+        topic: "org_invite",
+        linkPath: "/client/admin?tab=team",
+      });
+    }
   }
 
   return Response.json({ success: true });
