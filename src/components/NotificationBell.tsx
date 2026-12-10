@@ -4,6 +4,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { createClient } from "@/lib/supabase/client";
 import { memoChatPath } from "@/lib/memoChat";
+import { announceOrgInvite } from "@/lib/orgInviteEvents";
 
 type Notif = {
   id: number;
@@ -15,6 +16,8 @@ type Notif = {
   /** Where "View →" should go for anything that isn't a task/submission —
    *  a broadcast reminder, say. Checked before the task/memo/DM fallbacks. */
   link_path: string | null;
+  /** Machine-readable type (e.g. "org_invite"), when the sender set one. */
+  kind: string | null;
 };
 
 /**
@@ -102,7 +105,7 @@ export default function NotificationBell() {
       const load = async () => {
         const { data } = await supabase
           .from("messages")
-          .select("id, content, read, created_at, assigned_task_id, sender_id, link_path")
+          .select("id, content, read, created_at, assigned_task_id, sender_id, link_path, kind")
           .eq("target_user_id", user.id)
           .order("created_at", { ascending: false })
           .limit(20);
@@ -111,7 +114,12 @@ export default function NotificationBell() {
       await load();
       channel = supabase
         .channel("notif-bell")
-        .on("postgres_changes", { event: "INSERT", schema: "public", table: "messages", filter: `target_user_id=eq.${user.id}` }, () => void load())
+        .on("postgres_changes", { event: "INSERT", schema: "public", table: "messages", filter: `target_user_id=eq.${user.id}` }, (payload) => {
+          void load();
+          // A team invite just arrived — let the dashboard's invite banner
+          // re-check now instead of waiting for a page refresh.
+          if ((payload.new as { kind?: string | null } | undefined)?.kind === "org_invite") announceOrgInvite();
+        })
         .subscribe();
     })();
     return () => { if (channel) void supabase.removeChannel(channel); };
@@ -157,6 +165,9 @@ export default function NotificationBell() {
 
   const handleClick = (item: Notif) => {
     if (!item.read) void markRead(item.id);
+    // Already on the dashboard, pushing it again does nothing — so ask the
+    // invite banner to re-check too; it's then right there to accept.
+    if (item.kind === "org_invite") announceOrgInvite();
     const dest = destinationFor(item);
     if (dest) {
       setOpen(false);
