@@ -373,6 +373,9 @@ export default function DashboardPage() {
   // offline" nagging below: none of it is relevant when desktop is the one
   // actually handling capture.
   const desktopLiveRef = useRef(false);
+  // Same as desktopLiveRef, for rendering: the Reshare Screen / Screenshot
+  // buttons hide while the desktop app is the one capturing.
+  const [desktopLive, setDesktopLive] = useState(false);
   const lastCaptureTimeRef = useRef(0);
   const consecutiveCaptureFailuresRef = useRef(0);
   const [showScreenShareAlert, setShowScreenShareAlert] = useState(false);
@@ -576,6 +579,7 @@ export default function DashboardPage() {
       if (cancelled) return;
       const staleMs = data?.last_seen ? Date.now() - new Date(data.last_seen).getTime() : Infinity;
       desktopLiveRef.current = staleMs <= 60 * 1000;
+      setDesktopLive(desktopLiveRef.current);
     };
 
     refresh();
@@ -585,6 +589,24 @@ export default function DashboardPage() {
       clearInterval(interval);
     };
   }, [userId]);
+
+  // One fresh look at the desktop heartbeat, for the moments that would ask
+  // the VA to share their screen (page load, starting a task) — they can come
+  // before the 30s poll above has answered. When desktop is open the web page
+  // neither asks nor captures: desktop is the capture app (Toni, 2026-12-11).
+  const isDesktopLiveNow = useCallback(async (): Promise<boolean> => {
+    if (desktopLiveRef.current) return true;
+    if (!userId) return false;
+    const { data } = await supabase
+      .from("desktop_heartbeats")
+      .select("last_seen")
+      .eq("user_id", userId)
+      .maybeSingle();
+    const live = Boolean(data?.last_seen) && Date.now() - new Date(data!.last_seen as string).getTime() <= 60 * 1000;
+    desktopLiveRef.current = live;
+    setDesktopLive(live);
+    return live;
+  }, [userId, supabase]);
 
   // knows to reshare screen as a fallback.
   useEffect(() => {
@@ -786,14 +808,22 @@ export default function DashboardPage() {
   // ─── Re-share prompt on page load (stream drops on refresh) ──
   // If VA reloads the page mid-session, their screen share stream is gone.
   // Detect this once after initial data load and prompt them to re-share.
+  // Never when the MinuteFlow desktop app is open: it does the capturing now
+  // (Toni, 2026-12-11), and the page asking to share the screen on every
+  // refresh was the most visible nag. Checked fresh here rather than through
+  // desktopLiveRef, whose first poll may not have landed yet on page load.
   useEffect(() => {
     if (loading) return;
     if (streamPromptOnLoadRef.current) return;
     streamPromptOnLoadRef.current = true; // Only run once
     if (sessionState === "clocked-in" && activeTask && !screenShareActive) {
-      notifyVA("⚠️ Screenshots stopped", "Your screen share stopped. Open MinuteFlow and re-share your screen.");
-      setShowScreenShareAlert(true);
+      void (async () => {
+        if (await isDesktopLiveNow()) return;
+        notifyVA("⚠️ Screenshots stopped", "Your screen share stopped. Open MinuteFlow and re-share your screen.");
+        setShowScreenShareAlert(true);
+      })();
     }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [loading, sessionState, activeTask, screenShareActive, notifyVA]);
 
   // ─── Screenshot polling (refresh counts every 15s) ───────
@@ -1508,8 +1538,9 @@ export default function DashboardPage() {
           Notification.requestPermission().catch(() => {});
         }
 
-        // Check SCE at clock-in — alert immediately if extension isn't connected
-        if (userId) {
+        // Check SCE at clock-in — alert immediately if extension isn't connected.
+        // Not when the desktop app is open: it's the capture app now.
+        if (userId && !(await isDesktopLiveNow())) {
           const { data: hb } = await supabase
             .from("extension_heartbeats")
             .select("last_seen")
@@ -1531,7 +1562,7 @@ export default function DashboardPage() {
     } finally {
       setSessionActionPending(false);
     }
-  }, [userId, profile, supabase, sessionActionPendingRef, notifyVA, refreshSession]);
+  }, [userId, profile, supabase, sessionActionPendingRef, notifyVA, refreshSession, isDesktopLiveNow]);
 
   const performClockOut = useCallback(async (mood?: 'bad' | 'neutral' | 'good' | null, dayRating?: number | null, dayRatingNote?: string, daySummary?: string) => {
     // Check ref synchronously — state check alone has an async race that allows
@@ -2470,7 +2501,7 @@ export default function DashboardPage() {
           console.warn(`[Screenshot] Failed (${screenshotType}) for log ${logId}: ${reason}`);
           await logCaptureFailure(logId, reason);
           consecutiveCaptureFailuresRef.current += 1;
-          if (consecutiveCaptureFailuresRef.current >= 3) {
+          if (consecutiveCaptureFailuresRef.current >= 3 && !desktopLiveRef.current) {
             notifyVA("⚠️ Screenshots stopped", "Your screen share stopped. Open MinuteFlow and re-share your screen.");
             setShowScreenShareAlert(true);
           }
@@ -2486,7 +2517,7 @@ export default function DashboardPage() {
         console.error(`[Screenshot] Error during capture (${screenshotType}) for log ${logId}:`, err);
         await logCaptureFailure(logId, reason);
         consecutiveCaptureFailuresRef.current += 1;
-        if (consecutiveCaptureFailuresRef.current >= 3) {
+        if (consecutiveCaptureFailuresRef.current >= 3 && !desktopLiveRef.current) {
           notifyVA("⚠️ Screenshots stopped", "Your screen share stopped. Open MinuteFlow and re-share your screen.");
           setShowScreenShareAlert(true);
         }
@@ -2977,8 +3008,10 @@ export default function DashboardPage() {
         }
 
         // ─── Screen capture: request stream on first task, then schedule ───
-        // Skip screenshots during Break and Personal tasks
-        const shouldCapture = formData.category !== "Break" && formData.category !== "Personal";
+        // Skip screenshots during Break and Personal tasks, and whenever the
+        // desktop app is open — it captures; the page doesn't ask to share.
+        const shouldCapture =
+          formData.category !== "Break" && formData.category !== "Personal" && !(await isDesktopLiveNow());
         if (logData && shouldCapture) {
           const newLogId = logData.id;
           if (screenShareActive) {
@@ -3001,7 +3034,7 @@ export default function DashboardPage() {
         setSessionActionPending(false);
       }
     },
-    [userId, profile, supabase, session, activeTask, sessionState, stopCurrentTask, screenShareActive, silentCapture, clearCaptureTimers, scheduleCaptureSequence, requestStream, autoUpdateAssignmentStatus, notifyVA, refreshSession, sessionActionPendingRef, setSessionActionPending, allClientQuickPicks]
+    [userId, profile, supabase, session, activeTask, sessionState, stopCurrentTask, screenShareActive, silentCapture, clearCaptureTimers, scheduleCaptureSequence, requestStream, autoUpdateAssignmentStatus, notifyVA, refreshSession, sessionActionPendingRef, setSessionActionPending, allClientQuickPicks, isDesktopLiveNow]
   );
 
   // ─── Screenshot (manual + fallback) ─────────────────────────
@@ -3880,9 +3913,9 @@ export default function DashboardPage() {
         <ActiveTaskBar
           task={activeTask}
           startTime={activeTask.start_time}
-          onScreenshot={handleActiveTaskScreenshot}
+          onScreenshot={desktopLive ? undefined : handleActiveTaskScreenshot}
           onNotes={handleNotes}
-          onReshare={handleReshare}
+          onReshare={desktopLive ? undefined : handleReshare}
         />
       )}
 

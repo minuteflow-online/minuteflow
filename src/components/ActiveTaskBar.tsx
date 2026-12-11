@@ -6,7 +6,7 @@ import type { ActiveTask } from "@/types/database";
 interface ActiveTaskBarProps {
   task: ActiveTask;
   startTime: string;
-  onScreenshot: () => void;
+  onScreenshot?: () => void;
   onNotes: () => void;
   onReshare?: () => void;
 }
@@ -85,12 +85,15 @@ export default function ActiveTaskBar({
             Reshare Screen
           </button>
         )}
-        <button
-          onClick={onScreenshot}
-          className="inline-flex items-center gap-1.5 py-1.5 px-3.5 rounded-lg bg-terracotta text-white text-xs font-semibold cursor-pointer transition-all hover:bg-[#a85840]"
-        >
-          Screenshot
-        </button>
+        {/* Hidden while the desktop app is capturing — the page has no screen to take. */}
+        {onScreenshot && (
+          <button
+            onClick={onScreenshot}
+            className="inline-flex items-center gap-1.5 py-1.5 px-3.5 rounded-lg bg-terracotta text-white text-xs font-semibold cursor-pointer transition-all hover:bg-[#a85840]"
+          >
+            Screenshot
+          </button>
+        )}
       </div>
     </div>
   );
