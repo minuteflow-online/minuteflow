@@ -7,6 +7,7 @@ import { signOut } from "@/app/actions/auth";
 import { createClient } from "@/lib/supabase/client";
 import { countWords } from "@/lib/utils";
 import NotificationBell from "@/components/NotificationBell";
+import WorkContextSwitcher from "@/components/WorkContextSwitcher";
 import AvatarUpload from "@/components/AvatarUpload";
 import ReportIssueModal, { BugIcon } from "@/components/ReportIssueModal";
 
@@ -523,6 +524,8 @@ export default function TopNav({ user }: TopNavProps) {
 
           {/* Right: Report button, user chip (dropdown: upload photo, log out) */}
           <div className="flex items-center gap-2 xl:gap-3">
+            {/* Client switcher — only shows for someone in more than one place. */}
+            {user.role !== "client" && <WorkContextSwitcher />}
             <button
               type="button"
               onClick={() => setShowReportModal(true)}
