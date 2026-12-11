@@ -3,6 +3,7 @@ import { sendResendEmailAlways } from "@/lib/sendEmail";
 import { createClient } from "@/lib/supabase/server";
 import { randomBytes } from "crypto";
 import { hasBroadAdminAccess } from "@/lib/financialAccess";
+import { authEmailExists } from "@/lib/authUserLookup";
 
 export const dynamic = "force-dynamic";
 
@@ -78,11 +79,15 @@ export async function POST(request: Request) {
     );
   }
 
-  // Check if this email already has a Supabase account
-  const { data: authUsers } = await adminClient.auth.admin.listUsers();
-  const alreadyRegistered = authUsers?.users?.some(
-    (u) => u.email?.toLowerCase() === email.toLowerCase()
-  );
+  // Check if this email already has a Supabase account — every page of them,
+  // not just the first 50 a bare listUsers() returns.
+  let alreadyRegistered: boolean;
+  try {
+    alreadyRegistered = await authEmailExists(adminClient, email);
+  } catch (err) {
+    console.error("invitations: couldn't check existing accounts", err);
+    return Response.json({ error: "Couldn't check existing accounts. Try again in a moment." }, { status: 500 });
+  }
   if (alreadyRegistered) {
     return Response.json(
       { error: "A user with this email already exists." },
