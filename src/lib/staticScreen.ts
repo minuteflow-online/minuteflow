@@ -58,11 +58,11 @@ const STATIC_WINDOW_MS = 15 * 60 * 1000;
  *  check stays silent. */
 const MIN_CAPTURES = 3;
 
-/** How stale extension_heartbeats.last_seen must be before the extension
- *  itself (not the MinuteFlow tab) counts as disconnected/logged out. Matches
- *  the threshold the dashboard's own SCE banner already uses, so "offline" in
- *  a Telegram message and "offline" in the app mean the same thing. */
-const EXTENSION_STALE_MS = 5 * 60 * 1000;
+/** How stale a capture app's heartbeat (desktop_heartbeats, or the older
+ *  extension_heartbeats) must be before it counts as closed / signed out.
+ *  Matches the threshold the dashboard's own SCE banner already uses, so
+ *  "offline" in a Telegram message and "offline" in the app mean the same thing. */
+const CAPTURE_APP_STALE_MS = 5 * 60 * 1000;
 
 type Candidate = {
   user_id: string;
@@ -175,29 +175,32 @@ export async function checkStaticScreens(
       ? new Date(prof.screen_static_warned_at as string).getTime()
       : null;
 
-    // Only meaningful for the zero-captures case: the extension pings its own
-    // heartbeat independently of any MinuteFlow tab, so a stale-or-missing row
-    // here means the extension itself looks logged out or not running — a
-    // more specific, more actionable thing to tell someone than "nothing is
-    // arriving." A frozen-but-connected screen already has captures, so this
-    // is never consulted for that case.
-    let extensionLoggedOut = false;
+    // Only meaningful for the zero-captures case: the capture app pings its
+    // own heartbeat whether or not a MinuteFlow tab is open, so no fresh beat
+    // means the app itself looks closed or signed out — a more specific, more
+    // actionable thing to tell someone than "nothing is arriving." Screen
+    // capture is the desktop app's job now (Toni, 2026-12-11: "we don't do
+    // extensions anymore"); the extension's heartbeat still counts for anyone
+    // not moved over yet. Checking only the extension's had every desktop user
+    // looking signed out. A frozen-but-connected screen already has captures,
+    // so this is never consulted for that case.
+    let captureAppSignedOut = false;
     if (noCaptures) {
-      const { data: ext } = await supabase
-        .from("extension_heartbeats")
-        .select("last_seen")
-        .eq("user_id", c.user_id)
-        .maybeSingle();
-      extensionLoggedOut =
-        !ext?.last_seen || Date.now() - new Date(ext.last_seen as string).getTime() > EXTENSION_STALE_MS;
+      const [{ data: desk }, { data: ext }] = await Promise.all([
+        supabase.from("desktop_heartbeats").select("last_seen").eq("user_id", c.user_id).maybeSingle(),
+        supabase.from("extension_heartbeats").select("last_seen").eq("user_id", c.user_id).maybeSingle(),
+      ]);
+      const fresh = (seen: unknown) =>
+        Boolean(seen) && Date.now() - new Date(seen as string).getTime() <= CAPTURE_APP_STALE_MS;
+      captureAppSignedOut = !fresh(desk?.last_seen) && !fresh(ext?.last_seen);
     }
 
-    // Nothing arriving while the extension is checking in normally is a fault
-    // on our side of the wire, not theirs. Telling someone to go and check an
-    // extension that is plainly connected — as it did to Flordeliz, twice,
-    // while her extension showed "Connected" and seven captures — reads as
-    // being blamed for our bug. Toni hears about it; the VA does not.
-    if (noCaptures && !extensionLoggedOut) {
+    // Nothing arriving while the capture app is checking in normally is a
+    // fault on our side of the wire, not theirs. Telling someone to go and
+    // check an app that is plainly connected — as it did to Flordeliz, twice,
+    // while it showed "Connected" and seven captures — reads as being blamed
+    // for our bug. Toni hears about it; the VA does not.
+    if (noCaptures && !captureAppSignedOut) {
       await supabase
         .from("profiles")
         .update({ screen_static_warned_at: new Date().toISOString() })
@@ -209,7 +212,7 @@ export async function checkStaticScreens(
           [
             `📡 <b>${esc(who)}</b> — captures stopped arriving`,
             "",
-            `Nothing for ${Math.round(STATIC_WINDOW_MS / 60000)} minutes, but the extension is still checking in. That points at the upload path rather than at her.`,
+            `Nothing for ${Math.round(STATIC_WINDOW_MS / 60000)} minutes, but the MinuteFlow desktop app is still checking in. That points at the upload path rather than at her.`,
             "",
             "No message was sent to her and her session was left alone.",
           ].join("\n")
@@ -227,24 +230,24 @@ export async function checkStaticScreens(
         .eq("id", c.user_id);
 
       // Worded as a prompt, not an accusation. Every case here has plenty of
-      // innocent explanations — reading, a call, a second monitor, a signed-out
-      // extension — and the useful thing is for them to check and decide, not
-      // to be told they are idle.
+      // innocent explanations — reading, a call, a second monitor, a closed or
+      // signed-out desktop app — and the useful thing is for them to check and
+      // decide, not to be told they are idle.
       await notifyVaPrivately({
         chatId: prof.telegram_chat_id as number | null,
         userId: c.user_id,
         vaName: who,
         topic: "Screen activity",
-        // Reaching here with noCaptures means the extension itself stopped
+        // Reaching here with noCaptures means the capture app itself stopped
         // checking in, so there is genuinely something on their end to look at.
         // The connected-but-silent case never gets this far — it went to ops.
         message: noCaptures
           ? [
-              "🖥️ <b>You look logged out of the extension</b>",
+              "🖥️ <b>Your screenshots have stopped</b>",
               "",
-              `Hi ${esc(who)} — MinuteFlow has not received any screenshots in the last ${Math.round(STATIC_WINDOW_MS / 60000)} minutes, and your extension has not checked in either.`,
+              `Hi ${esc(who)} — MinuteFlow has not received any screenshots in the last ${Math.round(STATIC_WINDOW_MS / 60000)} minutes, and the MinuteFlow desktop app has not checked in either.`,
               "",
-              "Please open the MinuteFlow extension and make sure you are logged in — that is the most common cause.",
+              "Please open the MinuteFlow desktop app and make sure it is running and you are signed in — that is the most common cause.",
               "",
               "Your session is still running and nothing has been changed.",
             ].join("\n")
@@ -253,7 +256,7 @@ export async function checkStaticScreens(
               "",
               `Hi ${esc(who)} — your last few captures look identical, so MinuteFlow cannot tell whether your screen is being recorded properly.`,
               "",
-              "Could you open MinuteFlow and check your screenshots are going through — and that you're still logged into the extension? If you have stepped away, a break or a clock-out keeps your log accurate.",
+              "Could you check that the MinuteFlow desktop app is open, you are signed in, and your screenshots are going through? If you have stepped away, a break or a clock-out keeps your log accurate.",
               "",
               "Your session is still running and nothing has been changed.",
             ].join("\n"),
