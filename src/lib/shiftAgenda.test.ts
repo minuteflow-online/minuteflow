@@ -31,11 +31,10 @@ describe("formatAgenda", () => {
     expect(out).not.toContain("System Setup");
   });
 
-  it("puts account, project, budget and to-dos on their own line", () => {
+  it("puts where the work lives and its figures on their own lines", () => {
     const out = formatAgenda([task({ todos: 3 })])!;
-    expect(out).toContain(
-      "<i>Virtual Concierge / Systems and Operations</i> · <b>4h</b> · 3 to-dos"
-    );
+    expect(out).toContain("🏢 <i>Virtual Concierge / Systems and Operations</i>\n");
+    expect(out).toContain("⏳ <b>4h</b>  ☑️ 3 to-dos");
   });
 
   it("totals the projected time across the queue", () => {
@@ -95,8 +94,10 @@ describe("formatRecap", () => {
       tackled({ status: "in_progress", submitted: true, task_detail: "Half done" }),
       tackled({ id: 2, status: "on_queue", submitted: false, task_detail: "Untouched since" }),
     ])!;
-    expect(out).toContain("In progress/Submitted");
-    expect(out).toContain("Complete/Not submitted");
+    // A chip each, so the work's state and whether Toni can see it get their
+    // own colour: amber beside green reads differently from amber beside red.
+    expect(out).toContain("🟡 <b>In progress</b>  📨 <b>Submitted</b>");
+    expect(out).toContain("✅ <b>Complete</b>  🔴 <b>Not submitted</b>");
   });
 
   it("counts tasks tackled and how many were submitted", () => {
@@ -122,15 +123,22 @@ describe("formatRecap", () => {
     expect(out).toContain("1/4 to-dos");
   });
 
-  // Telegram has no coloured text, so the detail line is read by weight:
-  // italic for where the work lives, bold for the figures.
-  it("sets the place in italic and the figures in bold", () => {
+  // Telegram has no coloured text, so colour comes from the icons and weight
+  // from the tags. Each field sits in the same position on every task.
+  it("gives each field an icon, the place italic and the figures bold", () => {
     const out = formatRecap([
       tackled({ submitted: true, workedMs: 92 * 60_000, todos: 8, todosDone: 0 }),
     ])!;
     expect(out).toContain(
-      "<i>Virtual Concierge / Systems and Operations</i> · <b>1h 32m</b> · <b>Complete/Submitted</b> · 0/8 to-dos"
+      "🏢 <i>Virtual Concierge / Systems and Operations</i>\n" +
+        "   ⏱ <b>1h 32m</b>  ✅ <b>Complete</b>  📨 <b>Submitted</b>  ☑️ 0/8 to-dos"
     );
+  });
+
+  // A red dot against a day with nothing outstanding is crying wolf.
+  it("turns the to-submit total green when nothing is outstanding", () => {
+    expect(formatRecap([tackled({ submitted: true })])!).toContain("✅ To submit <b>0m</b>");
+    expect(formatRecap([tackled({ submitted: false })])!).toContain("🔴 To submit <b>1h</b>");
   });
 
   it("says nothing when no task was touched", () => {
