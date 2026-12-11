@@ -256,16 +256,22 @@ export default function AvailableTasksWidget({
         // way to ever see or start it: this tab is the only place a
         // fixed_pay_task_id-less pending task reaches a VA who can't see the
         // Output Based tab.
-        const [assignedRes, poolResult] = await Promise.all([
+        const [assignedRes, poolResult, scopeRes] = await Promise.all([
           fetch("/api/assigned-tasks?status=pending&selfOnly=true", { cache: "no-store" }),
           supabase
             .from("assigned_tasks")
-            .select("id, account, project, project_id, projects(name), task_name, task_detail, due_date, fixed_pay_task_id, status, archived_at, deleted_at, created_at, updated_at")
+            .select("id, account, project, project_id, projects(name), task_name, task_detail, due_date, fixed_pay_task_id, status, archived_at, deleted_at, created_at, updated_at, organization_id")
             .eq("status", "unassigned")
             .is("fixed_pay_task_id", null)
             .is("deleted_at", null)
             .is("archived_at", null)
             .order("created_at", { ascending: false }),
+          // Where this VA is working now (client switcher). The pool is read
+          // straight from the table, which doesn't know that — so keep only
+          // the current place's open tasks: the agency's, or that client's.
+          fetch("/api/va-work-scope", { cache: "no-store" })
+            .then((r) => (r.ok ? r.json() : null))
+            .catch(() => null) as Promise<{ clientOnly?: boolean; orgIds?: string[] } | null>,
         ]);
 
         if (assignedRes.ok) {
@@ -278,7 +284,14 @@ export default function AvailableTasksWidget({
 
         const { data, error: hourlyError } = poolResult;
         if (hourlyError) throw new Error(hourlyError.message);
-        setHourlyTasks((data ?? []) as unknown as AssignedTask[]);
+        const board = { clientOnly: Boolean(scopeRes?.clientOnly), orgIds: scopeRes?.orgIds ?? [] };
+        const inCurrentPlace = (orgId: string | null | undefined) =>
+          orgId ? board.orgIds.includes(orgId) : !board.clientOnly;
+        setHourlyTasks(
+          ((data ?? []) as unknown as (AssignedTask & { organization_id?: string | null })[]).filter((t) =>
+            inCurrentPlace(t.organization_id)
+          )
+        );
       }
     } catch {
       setError("Unable to load available tasks right now.");

@@ -1,5 +1,5 @@
 import { createClient } from "@/lib/supabase/server";
-import { serviceClient, vaWorkScope } from "@/lib/clientAdminAccess";
+import { serviceClient, vaBoardScope } from "@/lib/clientAdminAccess";
 import { notifyOrgClients } from "@/lib/orgClientNotify";
 
 export const dynamic = "force-dynamic";
@@ -27,7 +27,7 @@ async function caller(): Promise<{ userId: string; orgIds: string[] } | Response
     data: { user },
   } = await supabase.auth.getUser();
   if (!user) return Response.json({ error: "Unauthorized" }, { status: 401 });
-  const { orgIds } = await vaWorkScope(serviceClient(), user.id);
+  const { orgIds } = await vaBoardScope(serviceClient(), user.id);
   return { userId: user.id, orgIds };
 }
 

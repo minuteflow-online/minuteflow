@@ -254,6 +254,34 @@ export async function vaWorkScope(
 }
 
 /**
+ * The client switcher (Toni, 2026-12-10): a VA works in ONE place at a time —
+ * the agency or one client team (sessions.active_org_id, NULL = the agency).
+ * Same shape as vaWorkScope, narrowed to that place, so every board that
+ * already handles a client-only VA shows just the current place:
+ * - agency picked → { clientOnly: false, orgIds: [] } (agency boards only)
+ * - a client team picked → { clientOnly: true, orgIds: [that team] }
+ * A client-only VA never gets the agency, even with nothing picked.
+ * The fallback for a missing or stale choice matches getWorkContext (the
+ * agency, or for a client-only VA their first team by name).
+ */
+export async function vaBoardScope(
+  admin: AdminClient,
+  userId: string
+): Promise<{ clientOnly: boolean; orgIds: string[] }> {
+  const [scope, { data: session }] = await Promise.all([
+    vaWorkScope(admin, userId),
+    admin.from("sessions").select("active_org_id").eq("user_id", userId).maybeSingle(),
+  ]);
+  const stored = (session?.active_org_id as string | null) ?? null;
+  if (stored && scope.orgIds.includes(stored)) return { clientOnly: true, orgIds: [stored] };
+  if (!scope.clientOnly) return { clientOnly: false, orgIds: [] };
+  if (scope.orgIds.length <= 1) return { clientOnly: true, orgIds: scope.orgIds };
+  const { data: orgs } = await admin.from("organizations").select("id, name").in("id", scope.orgIds);
+  const first = [...(orgs ?? [])].sort((a, b) => String(a.name ?? "").localeCompare(String(b.name ?? "")))[0];
+  return { clientOnly: true, orgIds: first ? [first.id as string] : [] };
+}
+
+/**
  * Every client-only VA (same rule as vaWorkScope): VAs whose account was made
  * through a client's VA invite. Agency staff screens leave them out — they
  * work for that client, not the agency.
@@ -294,7 +322,8 @@ export async function orgPeopleIds(admin: AdminClient, organizationId: string): 
  * (project_messages.organization_id NULL) is for agency staff; each client
  * team has its own (organization_id = that org) for its client accounts and
  * its VAs. A client sees only their own team's; a client-only VA only their
- * teams'; an agency VA on a client team sees both.
+ * teams'. A VA in several places sees only the board of the place they're
+ * working in now (client switcher, see vaBoardScope).
  */
 export async function generalBoardScope(
   admin: AdminClient,
@@ -309,7 +338,8 @@ export async function generalBoardScope(
     }
     return { agency: false, orgIds: orgId ? [orgId] : [] };
   }
-  const scope = await vaWorkScope(admin, userId);
+  // One board at a time: only the place the VA is working in now.
+  const scope = await vaBoardScope(admin, userId);
   return { agency: !scope.clientOnly, orgIds: scope.orgIds };
 }
 

@@ -2,9 +2,6 @@
 
 import { useCallback, useEffect, useState } from "react";
 
-/** Fired after a successful switch, so boards can reload for the new place (Phase 2). */
-export const WORK_CONTEXT_EVENT = "minuteflow:work-context";
-
 type Place = { id: string | null; name: string };
 type Ctx = { options: Place[]; current: Place | null; canSwitch: boolean; taskRunning: boolean };
 
@@ -54,7 +51,10 @@ export default function WorkContextSwitcher() {
         return;
       }
       setCtx(json);
-      window.dispatchEvent(new Event(WORK_CONTEXT_EVENT));
+      // Every board (tasks, accounts, Quick Pick, message board, Available
+      // Tasks) is scoped to the current place on the server — reload so
+      // nothing from the previous place stays on screen.
+      window.location.reload();
     } finally {
       setBusy(false);
     }

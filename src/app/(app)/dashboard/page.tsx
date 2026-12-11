@@ -229,25 +229,37 @@ export default function DashboardPage() {
   const [teamMembers, setTeamMembers] = useState<
     { profile: Profile; session: Session | null }[]
   >([]);
-  // A VA who works only for a client: Quick Pick shows their client's
-  // actions only — never the agency's, which log agency time.
+  // Where this VA is working now (client switcher). In a client team — or for
+  // a VA who works only for a client — Quick Pick shows that client's actions
+  // only, never the agency's, which log agency time. boardOrgIds is the one
+  // client team picked (empty in the agency).
   const [clientOnlyVa, setClientOnlyVa] = useState(false);
+  const [boardOrgIds, setBoardOrgIds] = useState<string[] | null>(null);
   useEffect(() => {
     if (!userId) return;
     let cancelled = false;
     fetch("/api/va-work-scope", { cache: "no-store" })
       .then((r) => (r.ok ? r.json() : null))
       .then((d) => {
-        if (!cancelled && d) setClientOnlyVa(Boolean(d.clientOnly));
+        if (!cancelled && d) {
+          setClientOnlyVa(Boolean(d.clientOnly));
+          setBoardOrgIds(Array.isArray(d.orgIds) ? (d.orgIds as string[]) : []);
+        }
       })
       .catch(() => {});
     return () => {
       cancelled = true;
     };
   }, [userId]);
-  const [clientQuickPicks, setClientQuickPicks] = useState<
+  const [allClientQuickPicks, setClientQuickPicks] = useState<
     { organizationId: string; orgName: string; message: boolean; planning: boolean }[]
   >([]);
+  // Only the client team this VA is working in now (none in the agency, and
+  // none until the scope has loaded) — feeds Quick Pick and "Your Clients".
+  const clientQuickPicks = useMemo(
+    () => (boardOrgIds ? allClientQuickPicks.filter((c) => boardOrgIds.includes(c.organizationId)) : []),
+    [allClientQuickPicks, boardOrgIds]
+  );
   const [timeLogs, setTimeLogs] = useState<TimeLog[]>([]);
   const [screenshots, setScreenshots] = useState<
     Record<number, TaskScreenshot[]>
@@ -2634,7 +2646,7 @@ export default function DashboardPage() {
           if (fromOrg !== toOrg) {
             const nameOf = (org: string | null, fallback: string | null | undefined) =>
               org
-                ? clientQuickPicks.find((c) => c.organizationId === org)?.orgName || fallback || "a client"
+                ? allClientQuickPicks.find((c) => c.organizationId === org)?.orgName || fallback || "a client"
                 : "the agency";
             const ok = window.confirm(
               `You're switching from ${nameOf(fromOrg, current?.account as string | null)} work to ${nameOf(toOrg, formData.account)} work.\n\nContinue?`
@@ -2989,7 +3001,7 @@ export default function DashboardPage() {
         setSessionActionPending(false);
       }
     },
-    [userId, profile, supabase, session, activeTask, sessionState, stopCurrentTask, screenShareActive, silentCapture, clearCaptureTimers, scheduleCaptureSequence, requestStream, autoUpdateAssignmentStatus, notifyVA, refreshSession, sessionActionPendingRef, setSessionActionPending, clientQuickPicks]
+    [userId, profile, supabase, session, activeTask, sessionState, stopCurrentTask, screenShareActive, silentCapture, clearCaptureTimers, scheduleCaptureSequence, requestStream, autoUpdateAssignmentStatus, notifyVA, refreshSession, sessionActionPendingRef, setSessionActionPending, allClientQuickPicks]
   );
 
   // ─── Screenshot (manual + fallback) ─────────────────────────
@@ -3971,7 +3983,7 @@ export default function DashboardPage() {
                 <AvailableTasksWidget
                   key={`avail-${claimRefreshKey}`}
                   onClaimed={() => setClaimRefreshKey((k) => k + 1)}
-                  canSeeFixedPay={isPerTask || canSeeAvailable}
+                  canSeeFixedPay={(isPerTask || canSeeAvailable) && !clientOnlyVa}
                   startCollapsed
                 />
               )}

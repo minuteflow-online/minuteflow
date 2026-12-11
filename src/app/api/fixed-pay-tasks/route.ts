@@ -1,4 +1,4 @@
-import { serviceClient, vaWorkScope } from "@/lib/clientAdminAccess";
+import { serviceClient, vaBoardScope } from "@/lib/clientAdminAccess";
 import { createClient as createServerClient } from "@/lib/supabase/server";
 import { createClient as createAdminClient, type SupabaseClient } from "@supabase/supabase-js";
 import type { FixedPayTaskWithClaimer } from "@/types/database";
@@ -168,6 +168,12 @@ export async function GET(request: Request) {
   // at an empty "Output Based" section for work a teammate had claimed.
   const scopedToProject = Boolean(projectIdList && projectIdList.length > 0);
 
+  // Output-based work is the agency's: a VA working in a client team right
+  // now (client switcher) or a client-only VA gets no agency pool.
+  if (!isPermitted && !scopedToProject && (await vaBoardScope(serviceClient(), userId)).clientOnly) {
+    return Response.json({ tasks: [] });
+  }
+
   // Permission-granted plain VAs don't pass the DB's is_admin_or_manager()
   // RLS check (role stays "va"), so read via the service-role client once
   // the app-layer check above has already cleared the caller. No-op for
@@ -293,7 +299,7 @@ export async function POST(request: Request) {
   if (!isAdminOrManager && !isEligibleVa) {
     return Response.json({ error: "Forbidden" }, { status: 403 });
   }
-  if (!isAdminOrManager && (await vaWorkScope(serviceClient(), userId)).clientOnly) {
+  if (!isAdminOrManager && (await vaBoardScope(serviceClient(), userId)).clientOnly) {
     return Response.json({ error: "Forbidden" }, { status: 403 });
   }
 
