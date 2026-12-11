@@ -20,6 +20,9 @@ interface LogActivityPanelProps {
   hasActiveTask: boolean;
   submitting: boolean;
   onSubmit: (input: AdHocTaskInput, closeOld?: CloseOldTaskInput) => void;
+  /** Working for a client team: that client is the only account, its project
+   *  fixed to "Client Work" (same as web's TaskEntryForm). Null = the agency. */
+  clientPlace?: { id: string; name: string } | null;
 }
 
 function categoryChipColor(cat: string, isActive: boolean): string {
@@ -41,7 +44,7 @@ function categoryChipColor(cat: string, isActive: boolean): string {
   }
 }
 
-export default function LogActivityPanel({ hasActiveTask, submitting, onSubmit }: LogActivityPanelProps) {
+export default function LogActivityPanel({ hasActiveTask, submitting, onSubmit, clientPlace = null }: LogActivityPanelProps) {
   const [projectTags, setProjectTags] = useState<ProjectTag[]>([]);
 
   useEffect(() => {
@@ -50,8 +53,11 @@ export default function LogActivityPanel({ hasActiveTask, submitting, onSubmit }
     });
   }, []);
 
-  const accounts =
-    projectTags.length > 0 ? Array.from(new Set(projectTags.map((p) => p.account))) : FALLBACK_ACCOUNTS;
+  const accounts = clientPlace
+    ? [clientPlace.name]
+    : projectTags.length > 0
+      ? Array.from(new Set(projectTags.map((p) => p.account)))
+      : FALLBACK_ACCOUNTS;
 
   const [account, setAccount] = useState("");
   const [project, setProject] = useState("");
@@ -63,9 +69,19 @@ export default function LogActivityPanel({ hasActiveTask, submitting, onSubmit }
   const isPersonalOrBreak = category === "Personal" || category === "Break";
   const filteredProjects = projectTags.filter((p) => p.account === account);
 
+  const isClientAccount = Boolean(clientPlace && account === clientPlace.name);
+
   useEffect(() => {
-    setProject("");
-  }, [account]);
+    // A client team has no project tags of its own — always "Client Work".
+    setProject(clientPlace && account === clientPlace.name ? "Client Work" : "");
+  }, [account, clientPlace]);
+
+  // Switched place while the form was half filled: drop an account that
+  // isn't offered any more.
+  useEffect(() => {
+    setAccount((a) => (a && a !== "Virtual Concierge" && !accounts.includes(a) ? "" : a));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [clientPlace?.id]);
 
   // Auto-fill for Break, same as web.
   useEffect(() => {
@@ -120,7 +136,7 @@ export default function LogActivityPanel({ hasActiveTask, submitting, onSubmit }
   }
 
   function submit(closeOld?: CloseOldTaskInput) {
-    const client = isPersonalOrBreak ? "" : (ACCOUNT_CLIENT_MAP[account] ?? "");
+    const client = isPersonalOrBreak ? "" : isClientAccount ? clientPlace!.name : (ACCOUNT_CLIENT_MAP[account] ?? "");
     onSubmit(
       {
         task_name: taskName.trim(),
@@ -129,6 +145,7 @@ export default function LogActivityPanel({ hasActiveTask, submitting, onSubmit }
         project: isPersonalOrBreak ? "" : project.trim(),
         client_name: category === "Personal" ? "" : client,
         client_memo: clientMemo.trim(),
+        organization_id: isClientAccount && !isPersonalOrBreak ? clientPlace!.id : null,
       },
       closeOld
     );
@@ -175,17 +192,26 @@ export default function LogActivityPanel({ hasActiveTask, submitting, onSubmit }
               <label className="block text-[11px] font-semibold text-walnut mb-[5px] tracking-wide">
                 Project <span className="text-terracotta">*</span>
               </label>
-              <select
-                value={project}
-                onChange={(e) => setProject(e.target.value)}
-                disabled={!account || category === "Break"}
-                className={`w-full py-2.5 px-[13px] border border-sand rounded-lg text-[13px] text-ink bg-white outline-none transition-all focus:border-terracotta disabled:opacity-60 disabled:bg-parchment ${fieldError(!project.trim())}`}
-              >
-                <option value="">{!account ? "Select account first..." : "Select project..."}</option>
-                {filteredProjects.map((p) => (
-                  <option key={p.id} value={p.project_name}>{p.project_name}</option>
-                ))}
-              </select>
+              {isClientAccount ? (
+                <input
+                  type="text"
+                  value="Client Work"
+                  disabled
+                  className="w-full py-2.5 px-[13px] border border-sand rounded-lg text-[13px] text-ink bg-parchment outline-none opacity-80"
+                />
+              ) : (
+                <select
+                  value={project}
+                  onChange={(e) => setProject(e.target.value)}
+                  disabled={!account || category === "Break"}
+                  className={`w-full py-2.5 px-[13px] border border-sand rounded-lg text-[13px] text-ink bg-white outline-none transition-all focus:border-terracotta disabled:opacity-60 disabled:bg-parchment ${fieldError(!project.trim())}`}
+                >
+                  <option value="">{!account ? "Select account first..." : "Select project..."}</option>
+                  {filteredProjects.map((p) => (
+                    <option key={p.id} value={p.project_name}>{p.project_name}</option>
+                  ))}
+                </select>
+              )}
             </div>
           </div>
         )}

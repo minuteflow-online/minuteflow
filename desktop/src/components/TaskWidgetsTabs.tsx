@@ -34,6 +34,8 @@ interface TaskWidgetsTabsProps {
   hasActiveTask: boolean;
   actionPending: boolean;
   onStartAdHoc: (input: AdHocTaskInput, closeOld?: CloseOldTaskInput) => void;
+  /** "Working for" a client team (null = the agency) — shapes Log an Activity. */
+  clientPlace?: { id: string; name: string } | null;
   /** Admin's "View as VA" (Toni's call, 2026-11-13), ported from web's own
    *  TaskWidgetsTabs. State lives in App.tsx here rather than self-contained
    *  like web's, since picking a VA has to drive a separate fetch
@@ -61,6 +63,7 @@ export default function TaskWidgetsTabs({
   hasActiveTask,
   actionPending,
   onStartAdHoc,
+  clientPlace = null,
   isAdmin = false,
   teamMembers = [],
   viewAsVaId = null,
@@ -89,7 +92,7 @@ export default function TaskWidgetsTabs({
 
       <div className="p-3 flex-1 min-h-0 overflow-y-auto">
         {activeTab === "log" ? (
-          <LogActivityPanel hasActiveTask={hasActiveTask} submitting={actionPending} onSubmit={onStartAdHoc} />
+          <LogActivityPanel hasActiveTask={hasActiveTask} submitting={actionPending} onSubmit={onStartAdHoc} clientPlace={clientPlace} />
         ) : (
           <>
             {isAdmin && teamMembers.length > 0 && (
