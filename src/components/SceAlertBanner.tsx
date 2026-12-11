@@ -4,6 +4,8 @@ import { useEffect, useRef, useState } from "react";
 import { usePathname, useRouter } from "next/navigation";
 import { createClient } from "@/lib/supabase/client";
 import { useScreenCaptureCtx } from "@/contexts/ScreenCaptureProvider";
+import { EXTENSION_MIN_VERSION, EXTENSION_STORE_URL } from "@/lib/extensionVersion";
+import { captureAppFor, captureBannerText, isAppleDeviceUA, type CaptureApp } from "@/lib/captureApp";
 
 type BannerReason = "screenshare" | "sce" | "sce-login";
 
@@ -25,6 +27,12 @@ export default function SceAlertBanner() {
   const [reason, setReason] = useState<BannerReason>("screenshare");
   const [userId, setUserId] = useState<string | null>(null);
   const userIdRef = useRef<string | null>(null);
+  // Desktop app or extension (Mac users — Flordeliz — have no desktop app).
+  // Picks the banner wording, and whether the "extension out of date" notice
+  // applies at all. See src/lib/captureApp.ts.
+  const [captureApp, setCaptureApp] = useState<CaptureApp>("desktop");
+  // Version of the extension this VA is actually running, when it's behind.
+  const [outdatedVersion, setOutdatedVersion] = useState<string | null>(null);
 
   // Skip on dashboard — it renders its own banner with full capture logic
   const isDashboard = pathname === "/dashboard";
@@ -39,6 +47,34 @@ export default function SceAlertBanner() {
     });
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  useEffect(() => {
+    if (!userId) return;
+    let cancelled = false;
+    const appleDevice = typeof navigator !== "undefined" && isAppleDeviceUA(navigator.userAgent);
+    void captureAppFor(supabase, userId, { appleDevice }).then((app) => {
+      if (!cancelled) setCaptureApp(app);
+    });
+    return () => {
+      cancelled = true;
+    };
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [userId]);
+
+  // Updating means reinstalling by hand, so "Later" holds for the rest of the
+  // browser session rather than the 30 minutes the SCE warning uses.
+  const VERSION_DISMISS_KEY = "extension_version_banner_dismissed_until";
+  const VERSION_DISMISS_DURATION_MS = 8 * 60 * 60 * 1000; // 8 hours
+
+  const isVersionDismissed = () => {
+    try {
+      const until = sessionStorage.getItem(VERSION_DISMISS_KEY);
+      if (!until) return false;
+      return Date.now() < parseInt(until, 10);
+    } catch {
+      return false;
+    }
+  };
 
   const DISMISS_KEY = "sce_banner_dismissed_until";
   const DISMISS_DURATION_MS = 30 * 60 * 1000; // 30 minutes
@@ -116,9 +152,75 @@ export default function SceAlertBanner() {
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [userId, isDashboard, screenShareActive]);
 
-  // No "your extension is out of date" notice any more: VAs capture with the
-  // MinuteFlow desktop app now (Toni, 2026-12-11), and telling them to update
-  // an extension they don't use only confused people.
+  // Which extension build this VA is on — only for people who capture with the
+  // extension (Mac users). Desktop users don't use it, and telling them to
+  // update it only confused people (Toni, 2026-12-11). Hourly is plenty.
+  useEffect(() => {
+    if (!userId || captureApp !== "extension") {
+      setOutdatedVersion(null);
+      return;
+    }
+    let cancelled = false;
+
+    const checkVersion = async () => {
+      try {
+        const res = await fetch("/api/extension-version");
+        if (!res.ok) return;
+        const data = await res.json();
+        if (!cancelled) setOutdatedVersion(data.outdated ? data.version : null);
+      } catch {
+        // Offline or route unavailable — leave the banner alone.
+      }
+    };
+
+    checkVersion();
+    const interval = setInterval(checkVersion, 60 * 60 * 1000);
+    return () => {
+      cancelled = true;
+      clearInterval(interval);
+    };
+  }, [userId, captureApp]);
+
+  // Outdated-extension notice (extension users only). Also shows on the
+  // dashboard; suppressed while a capture warning is up so the two never stack.
+  if (outdatedVersion && !show && !isVersionDismissed()) {
+    return (
+      <div className="fixed top-14 left-0 right-0 z-[60] flex items-center justify-between gap-3 bg-amber-500 px-4 py-2.5 shadow-md">
+        <div className="flex items-center gap-2 text-sm font-medium text-white">
+          <svg className="h-4 w-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+            <path d="M21 15v4a2 2 0 01-2 2H5a2 2 0 01-2-2v-4" />
+            <polyline points="7 10 12 15 17 10" />
+            <line x1="12" y1="15" x2="12" y2="3" />
+          </svg>
+          <span>
+            Your screen capture extension is out of date (v{outdatedVersion} — current is v
+            {EXTENSION_MIN_VERSION}). Please update to keep your screenshots accurate.
+          </span>
+        </div>
+        <div className="flex shrink-0 items-center gap-2">
+          <a
+            href={EXTENSION_STORE_URL}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="rounded-md bg-white px-3 py-1.5 text-xs font-semibold text-amber-600 transition-colors hover:bg-amber-50"
+          >
+            Update Now
+          </a>
+          <button
+            onClick={() => {
+              try {
+                sessionStorage.setItem(VERSION_DISMISS_KEY, String(Date.now() + VERSION_DISMISS_DURATION_MS));
+              } catch { /* ignore */ }
+              setOutdatedVersion(null);
+            }}
+            className="px-2 py-1 text-xs text-white/80 transition-colors hover:text-white"
+          >
+            Later
+          </button>
+        </div>
+      </div>
+    );
+  }
 
 
   if (!show || isDashboard) return null;
@@ -138,11 +240,9 @@ export default function SceAlertBanner() {
           <line x1="12" y1="17" x2="12.01" y2="17" />
         </svg>
         <span>
-          {reason === "sce-login"
-            ? "⚠️ Screen capture not connected — please open the MinuteFlow desktop app and sign in to enable screenshots."
-            : reason === "sce"
-            ? "📷 Screenshots paused — the MinuteFlow desktop app went offline. Open it again, or reshare your screen, to keep capturing."
-            : "Your screen share stopped. Please reshare to continue tracking."}
+          {reason === "screenshare"
+            ? "Your screen share stopped. Please reshare to continue tracking."
+            : captureBannerText(captureApp, reason)}
         </span>
       </div>
       <div className="flex shrink-0 items-center gap-2">

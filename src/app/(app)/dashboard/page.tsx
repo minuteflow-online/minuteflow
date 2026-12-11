@@ -8,6 +8,7 @@ import { type SessionState } from "@/components/SessionBanner";
 import SessionBannerWrapper from "@/components/SessionBannerWrapper";
 import ActiveTaskBar from "@/components/ActiveTaskBar";
 import TaskEntryForm, { type TaskFormData } from "@/components/TaskEntryForm";
+import { captureAppFor, captureBannerText, isAppleDeviceUA, type CaptureApp } from "@/lib/captureApp";
 import TeamSidebar from "@/components/TeamSidebar";
 import ActivityLog from "@/components/ActivityLog";
 import DashboardBoardView from "@/components/DashboardBoardView";
@@ -376,6 +377,22 @@ export default function DashboardPage() {
   // Same as desktopLiveRef, for rendering: the Reshare Screen / Screenshot
   // buttons hide while the desktop app is the one capturing.
   const [desktopLive, setDesktopLive] = useState(false);
+  // Desktop app or extension (Mac users — Flordeliz — have no desktop app);
+  // words the capture banner for the app they actually use. captureApp.ts.
+  const [captureApp, setCaptureApp] = useState<CaptureApp>("desktop");
+  // Read inside clockIn without making it re-create on every change.
+  const captureAppRef = useRef<CaptureApp>("desktop");
+  captureAppRef.current = captureApp;
+  useEffect(() => {
+    if (!userId) return;
+    let cancelled = false;
+    void captureAppFor(supabase, userId, { appleDevice: isAppleDeviceUA(navigator.userAgent) }).then((app) => {
+      if (!cancelled) setCaptureApp(app);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [userId, supabase]);
   const lastCaptureTimeRef = useRef(0);
   const consecutiveCaptureFailuresRef = useRef(0);
   const [showScreenShareAlert, setShowScreenShareAlert] = useState(false);
@@ -1552,7 +1569,10 @@ export default function DashboardPage() {
           if (sceStaleMs > 5 * 60 * 1000) {
             setBannerReason('sce-login');
             setShowCaptureDropBanner(true);
-            notifyVA("⚠️ SCE not connected", "Log in to your SCE extension to enable screenshots.");
+            notifyVA(
+              "⚠️ Screen capture not connected",
+              captureBannerText(captureAppRef.current, "sce-login").replace(/^⚠️ Screen capture not connected — p/, "P")
+            );
           }
         }
       } else {
@@ -3812,11 +3832,9 @@ export default function DashboardPage() {
               <line x1="12" y1="17" x2="12.01" y2="17" />
             </svg>
             <span>
-              {bannerReason === 'sce-login'
-                ? '⚠️ Screen capture not connected — please open the MinuteFlow desktop app and sign in to enable screenshots.'
-                : bannerReason === 'sce'
-                ? '📷 Screenshots paused — the MinuteFlow desktop app went offline. Open it again, or reshare your screen, to keep capturing.'
-                : 'Your screen share stopped. Please reshare to continue tracking.'}
+              {bannerReason === 'screenshare'
+                ? 'Your screen share stopped. Please reshare to continue tracking.'
+                : captureBannerText(captureApp, bannerReason)}
             </span>
           </div>
           <div className="flex shrink-0 items-center gap-2">
