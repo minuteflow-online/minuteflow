@@ -1,4 +1,4 @@
-import { vaWorkScope } from "@/lib/clientAdminAccess";
+import { vaBoardScope } from "@/lib/clientAdminAccess";
 import { createClient } from "@/lib/supabase/server";
 import { notifyTaskAssigned } from "@/lib/taskAssigned";
 import { createClient as createAdminClient } from "@supabase/supabase-js";
@@ -168,7 +168,7 @@ export async function GET(request: Request) {
     if (clientOrgId) {
       scopedPool = poolQuery.eq("organization_id", clientOrgId);
     } else {
-      const scope = await vaWorkScope(serviceRoleClient, user.id);
+      const scope = await vaBoardScope(serviceRoleClient, user.id);
       if (scope.clientOnly) {
         if (scope.orgIds.length === 0) return Response.json({ tasks: [] });
         scopedPool = poolQuery.in("organization_id", scope.orgIds);
@@ -533,13 +533,17 @@ export async function GET(request: Request) {
     }) as Array<AssigneeRow & { is_collaborative: true; collaborator_name: string | null }>),
   ];
 
-  const filtered = combined.filter((task) =>
-    matchesTaskView(
-      ((task as unknown) as { assigned_tasks: { archived_at?: string | null; deleted_at?: string | null } })
-        .assigned_tasks,
-      viewParam
-    )
-  );
+  // One place at a time (client switcher): only the tasks of the place this
+  // VA is working in now — the agency's, or the one client team they picked.
+  const board = await vaBoardScope(serviceRoleClient, user.id);
+  const inCurrentPlace = (orgId: string | null) => (orgId ? board.orgIds.includes(orgId) : !board.clientOnly);
+
+  const filtered = combined.filter((task) => {
+    const t = ((task as unknown) as {
+      assigned_tasks: { archived_at?: string | null; deleted_at?: string | null; organization_id?: string | null } | null;
+    }).assigned_tasks;
+    return inCurrentPlace(t?.organization_id ?? null) && matchesTaskView(t as { archived_at?: string | null; deleted_at?: string | null }, viewParam);
+  });
 
   return Response.json({ tasks: filtered });
 }
@@ -711,7 +715,7 @@ export async function POST(request: Request) {
   // work — never an agency task under one of our accounts or objectives.
   let clientOnlyOrgId: string | null = null;
   if (isVaPost && !isPermittedPost) {
-    const scope = await vaWorkScope(adminSupabase, user.id);
+    const scope = await vaBoardScope(adminSupabase, user.id);
     if (scope.clientOnly) {
       if (scope.orgIds.length === 0) {
         return Response.json({ error: "You're not on a client team right now." }, { status: 403 });

@@ -1,4 +1,4 @@
-import { vaWorkScope } from "@/lib/clientAdminAccess";
+import { vaBoardScope } from "@/lib/clientAdminAccess";
 import { createClient as createServerClient } from "@/lib/supabase/server";
 import { createClient as createAdminClient } from "@supabase/supabase-js";
 
@@ -56,7 +56,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
   const admin = makeAdminClient();
 
   // Output-based work is the agency's — a client-only VA can't claim it.
-  if ((await vaWorkScope(admin, userId)).clientOnly) {
+  if ((await vaBoardScope(admin, userId)).clientOnly) {
     return Response.json({ error: "Task not found" }, { status: 404 });
   }
 
