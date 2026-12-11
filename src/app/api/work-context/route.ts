@@ -1,0 +1,61 @@
+import { createClient } from "@/lib/supabase/server";
+import { serviceClient } from "@/lib/clientAdminAccess";
+import { getWorkContext } from "@/lib/workContext";
+
+export const dynamic = "force-dynamic";
+
+/** The signed-in person (never a client login), or a Response to return. */
+async function caller(): Promise<{ userId: string } | Response> {
+  const supabase = await createClient();
+  const {
+    data: { user },
+  } = await supabase.auth.getUser();
+  if (!user) return Response.json({ error: "Unauthorized" }, { status: 401 });
+  const { data: me } = await supabase.from("profiles").select("role").eq("id", user.id).single();
+  if (!me || me.role === "client") return Response.json({ error: "Forbidden" }, { status: 403 });
+  return { userId: user.id };
+}
+
+/** GET /api/work-context — where the caller is working now and where else they can switch to. */
+export async function GET() {
+  const who = await caller();
+  if (who instanceof Response) return who;
+  return Response.json(await getWorkContext(serviceClient(), who.userId));
+}
+
+/**
+ * POST /api/work-context — switch to another place.
+ * Body: { organizationId: string | null } (null = the agency).
+ * Refused while a task or break is running, so time never carries from one
+ * client to another: they finish or stop it first.
+ */
+export async function POST(request: Request) {
+  const who = await caller();
+  if (who instanceof Response) return who;
+
+  const body = (await request.json().catch(() => ({}))) as { organizationId?: unknown };
+  const target = body.organizationId === null ? null : typeof body.organizationId === "string" ? body.organizationId : undefined;
+  if (target === undefined) return Response.json({ error: "organizationId (or null) is required" }, { status: 400 });
+
+  const admin = serviceClient();
+  const ctx = await getWorkContext(admin, who.userId);
+  if (!ctx.options.some((o) => o.id === target)) {
+    return Response.json({ error: "You can't switch to that team." }, { status: 403 });
+  }
+  if (ctx.current?.id === target) return Response.json(ctx);
+  if (ctx.taskRunning) {
+    return Response.json(
+      { error: "Finish or stop your current task first, then switch.", code: "task_running" },
+      { status: 409 }
+    );
+  }
+
+  // One sessions row per person (unique user_id); create it if they've never clocked in.
+  const { data: existing } = await admin.from("sessions").select("id").eq("user_id", who.userId).maybeSingle();
+  const { error } = existing
+    ? await admin.from("sessions").update({ active_org_id: target }).eq("user_id", who.userId)
+    : await admin.from("sessions").insert({ user_id: who.userId, active_org_id: target, clocked_in: false });
+  if (error) return Response.json({ error: error.message }, { status: 500 });
+
+  return Response.json(await getWorkContext(admin, who.userId));
+}
