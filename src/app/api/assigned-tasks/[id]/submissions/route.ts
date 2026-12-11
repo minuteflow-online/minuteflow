@@ -11,6 +11,7 @@ import {
 import { sendTelegram, sendTelegramPhoto, sendTelegramDocument, telegramEnabled, esc, mention } from "@/lib/telegram";
 import { reviewLinks, cheerApproval } from "@/lib/reviewLinks";
 import { submissionCheer } from "@/lib/submissionCheer";
+import { entryDurationMs, humanDuration } from "@/lib/shiftSummary";
 import { notifyRecipients } from "@/lib/notifyRecipients";
 import { notifyOne } from "@/lib/notifyOne";
 import { notifyAssigneesOfApproval } from "@/lib/notifyApproval";
@@ -387,7 +388,7 @@ export async function POST(request: Request, { params }: RouteContext) {
 
   const { data: task, error: taskError } = await admin
     .from("assigned_tasks")
-    .select("id, category, review_required, task_name, account, project, organization_id, assigned_by, created_by")
+    .select("id, category, review_required, task_name, task_detail, account, project, organization_id, assigned_by, created_by, fixed_pay_task_id")
     .eq("id", id)
     .single();
   if (taskError || !task) {
@@ -727,7 +728,7 @@ export async function POST(request: Request, { params }: RouteContext) {
           targetUserId,
           senderId: user.id,
           content: `${submitter} submitted: ${task.task_name ?? "a task"}`,
-          telegram: `📤 <b>New submission</b> from ${esc(submitter)}\n\nTask: ${esc(task.task_name ?? "a task")}`,
+          telegram: `📤 <b>New submission</b> from ${esc(submitter)}`,
           topic: "submissions",
           assignedTaskId: Number(id),
           submissionId: submission.id as number,
@@ -743,7 +744,7 @@ export async function POST(request: Request, { params }: RouteContext) {
       roles: ["founder"],
       actorId: user.id,
       content: `${submitter} submitted: ${task.task_name ?? "a task"}`,
-      telegramMessage: `📤 <b>New submission</b> from ${esc(submitter)}\n\nTask: ${esc(task.task_name ?? "a task")}`,
+      telegramMessage: `📤 <b>New submission</b> from ${esc(submitter)}`,
       topic: "submissions",
       assignedTaskId: Number(id),
       submissionId: submission.id as number,
@@ -870,6 +871,36 @@ ${esc(snippet)}` : ""}`,
     const who = prof?.full_name || prof?.username || "A VA";
     const where = [task.account, task.project].filter(Boolean).join(" / ");
 
+    // The task name is the label picked when the task was set up — "System
+    // Setup", "SMC_Processing" — and says nothing about what was done.
+    // task_detail does: it is the client memo, required before a task can be
+    // created, and the words that reach the invoice. Shem's 2026-12-11
+    // submission read "Task: System Setup" where the memo said "Do Bug
+    // Investigation for AAO".
+    const workLine =
+      String(task.task_detail ?? "").trim() || "(Missing client memo)";
+
+    // Output-based work is paid per task and logs no time at all, so it says
+    // so rather than showing a duration that would always be zero.
+    const outputBased = task.fixed_pay_task_id != null;
+    let workedMs = 0;
+    if (!outputBased) {
+      const { data: workLogs } = await admin
+        .from("time_logs")
+        .select("duration_ms, start_time, end_time")
+        .eq("assigned_task_id", id)
+        .eq("user_id", user.id)
+        .is("deleted_at", null);
+      workedMs = (workLogs ?? []).reduce(
+        (sum, l) =>
+          sum +
+          entryDurationMs(
+            l as { start_time: string; end_time: string | null; duration_ms: number | null }
+          ),
+        0
+      );
+    }
+
     // Whether the work is finished or still going is the first thing a
     // reviewer needs, so it gets its own line rather than being implied by
     // the review wording ("Waiting for review" never said "completed").
@@ -882,9 +913,11 @@ ${esc(snippet)}` : ""}`,
 
     const lines = [
       `📤 <b>New submission</b> from ${mention(who, prof?.telegram_chat_id)}`,
-      `Task: ${esc(task.task_name ?? "a task")}`,
+      esc(workLine),
     ];
     if (where) lines.push(`Project: ${esc(where)}`);
+    if (outputBased) lines.push("📦 Output based");
+    else if (workedMs > 0) lines.push(`⏱ ${humanDuration(workedMs)}`);
     lines.push(`Status: <b>${workStatus}</b> — ${reviewNote}`);
 
     // The work itself. Most submissions here are a link rather than a file —
