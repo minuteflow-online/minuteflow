@@ -55,6 +55,8 @@ export interface AssignedTaskDetail {
    *  hourly — a different, instant-log start flow the desktop app doesn't
    *  implement yet (see startTask.ts). */
   fixed_pay_task_id: number | null;
+  /** The client team this task belongs to; null = the agency. */
+  organization_id?: string | null;
   /** How many times this task has been sent back for rework — incremented
    *  server-side when the revision is issued, so the badge is already right
    *  when it arrives (see AssignedTasksWidget's updateStatus comment). */
@@ -81,7 +83,7 @@ export interface VAAssignedTask {
 
 const VA_SELECT =
   "id,va_id,status,log_id,notes,assigned_at,updated_at,sort_order," +
-  "assigned_tasks(id,account,project,task_name,task_detail,task_notes,instructions,review_required,due_date,archived_at,deleted_at,fixed_pay_task_id,revision_count,fixed_pay_tasks(rate),task_todos(id,text,sort_order))";
+  "assigned_tasks(id,account,project,task_name,task_detail,task_notes,instructions,review_required,due_date,archived_at,deleted_at,fixed_pay_task_id,organization_id,revision_count,fixed_pay_tasks(rate),task_todos(id,text,sort_order))";
 
 const VA_VISIBLE_STATUSES: AssignedTaskStatus[] = ["on_queue", "in_progress"];
 

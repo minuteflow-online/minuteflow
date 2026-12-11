@@ -76,6 +76,9 @@ export async function startAssignedTask(
         project: detail.project || null,
         account: detail.account || null,
         client_name: clientName,
+        // A client's task carries its team, so the time counts toward that
+        // client — and the time-log place guard accepts it.
+        organization_id: detail.organization_id ?? null,
         start_time: now,
         // Category is always "Task" on this path, which is never in the
         // unpaid set (Personal, Break) — see src/lib/billable.ts.

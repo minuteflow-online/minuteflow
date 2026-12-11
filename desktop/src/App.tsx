@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import LoginScreen from "./components/LoginScreen";
 import ClockPanel, { type ClockState } from "./components/ClockPanel";
 import TaskWidgetsTabs from "./components/TaskWidgetsTabs";
@@ -17,6 +17,14 @@ import { fetchTeamRoster, fetchTeamTimeLogs, type TeamRosterMember, type TeamTim
 import TeamPanel from "./components/TeamPanel";
 import ClockOutModal from "./components/ClockOutModal";
 import QuickPickPanel from "./components/QuickPickPanel";
+import {
+  fetchClientQuickPick,
+  fetchWorkContext,
+  inPlace,
+  switchWorkContext,
+  type ClientQuickPick,
+  type WorkContext,
+} from "./lib/workContext";
 import pkg from "../package.json";
 
 // Desktop has no realtime channel (no supabase-js here), so this poll is the
@@ -43,6 +51,12 @@ export default function App() {
   const [showClockOutModal, setShowClockOutModal] = useState(false);
 
   const [tasks, setTasks] = useState<VAAssignedTask[]>([]);
+  // "Working for" (client switcher). Shared with the web dashboard through
+  // the sessions row, so it's re-read on the same poll as the task list.
+  const [workCtx, setWorkCtx] = useState<WorkContext | null>(null);
+  const [clientPick, setClientPick] = useState<ClientQuickPick | null>(null);
+  const [switchingPlace, setSwitchingPlace] = useState(false);
+  const [placeNotice, setPlaceNotice] = useState<string | null>(null);
   const [tasksLoading, setTasksLoading] = useState(true);
   const [selectedTask, setSelectedTask] = useState<VAAssignedTask | null>(null);
   const [startingId, setStartingId] = useState<number | null>(null);
@@ -128,6 +142,11 @@ export default function App() {
 
   const loadTasks = useCallback(async (uid: string) => {
     setTasksLoading(true);
+    // Not awaited with the tasks: a slow or failed read just leaves the last
+    // known place (or none — then nothing is hidden).
+    void fetchWorkContext().then((ctx) => {
+      if (ctx) setWorkCtx(ctx);
+    });
     try {
       const rows = await fetchAssignedTasks(uid);
       setTasks(rows);
@@ -274,11 +293,67 @@ export default function App() {
     setProfile(null);
     setSessionRow(null);
     setTasks([]);
+    setWorkCtx(null);
+    setClientPick(null);
     setSelectedTask(null);
     setTeamMembers([]);
     setTeamTimeLogs([]);
     setPreBreakTask(null);
   }, []);
+
+  // The client team picked in "Working for"; null when working for the agency.
+  const place = workCtx?.current ?? null;
+  const clientPlace = useMemo(
+    () => (place?.id ? { id: place.id, name: place.name } : null),
+    [place?.id, place?.name]
+  );
+  // Only the place picked now — same rule as the web's Assigned Tasks.
+  const placeTasks = useMemo(() => tasks.filter((t) => inPlace(t.assigned_tasks.organization_id, place)), [tasks, place]);
+
+  useEffect(() => {
+    if (!userId || !clientPlace) {
+      setClientPick(null);
+      return;
+    }
+    let cancelled = false;
+    void fetchClientQuickPick(userId, clientPlace.id).then((p) => {
+      if (!cancelled) setClientPick(p);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [userId, clientPlace]);
+
+  useEffect(() => {
+    if (!placeNotice) return;
+    const t = setTimeout(() => setPlaceNotice(null), 6000);
+    return () => clearTimeout(t);
+  }, [placeNotice]);
+
+  const handleSwitchPlace = useCallback(
+    async (value: string) => {
+      if (!userId || !workCtx) return;
+      const organizationId = value === "agency" ? null : value;
+      if (organizationId === (workCtx.current?.id ?? null)) return;
+      setSwitchingPlace(true);
+      setPlaceNotice(null);
+      try {
+        const result = await switchWorkContext(organizationId);
+        if (!result.ok) {
+          setPlaceNotice(result.error);
+          const fresh = await fetchWorkContext();
+          if (fresh) setWorkCtx(fresh);
+          return;
+        }
+        setWorkCtx(result.ctx);
+        setSelectedTask(null);
+        await loadTasks(userId);
+      } finally {
+        setSwitchingPlace(false);
+      }
+    },
+    [userId, workCtx, loadTasks]
+  );
 
   const handleClockIn = useCallback(async () => {
     if (!userId || !profile || actionPending) return;
@@ -622,6 +697,28 @@ export default function App() {
             />
             Launch at startup
           </label>
+          {/* "Working for" — only for someone with more than one place. Same
+              control as the web's WorkContextSwitcher in TopNav. */}
+          {workCtx?.canSwitch && workCtx.current && (
+            <div className="flex items-center gap-1.5">
+              <span className="whitespace-nowrap text-[10px] font-semibold uppercase tracking-wide text-walnut">
+                Working for
+              </span>
+              <select
+                value={workCtx.current.id ?? "agency"}
+                disabled={switchingPlace || actionPending}
+                onChange={(e) => void handleSwitchPlace(e.target.value)}
+                title="You work in one place at a time. Tasks, time and screenshots go to the one picked here."
+                className="max-w-[160px] rounded-lg border border-sand px-2 py-1 text-[11px] font-semibold text-espresso outline-none bg-white disabled:opacity-50"
+              >
+                {workCtx.options.map((o) => (
+                  <option key={o.id ?? "agency"} value={o.id ?? "agency"}>
+                    {o.name}
+                  </option>
+                ))}
+              </select>
+            </div>
+          )}
           <NotificationBell userId={userId} onOpenDm={handleOpenDm} />
           <button
             onClick={handleCapture}
@@ -649,6 +746,10 @@ export default function App() {
         <div className="px-5 py-1.5 text-[11px] text-terracotta bg-terracotta-soft shrink-0">
           Can&apos;t reach MinuteFlow right now ({syncError}). What you see may be out of date — retrying automatically.
         </div>
+      )}
+
+      {placeNotice && (
+        <div className="px-5 py-1.5 text-[11px] text-terracotta bg-terracotta-soft shrink-0">{placeNotice}</div>
       )}
 
       {captureStatus && (
@@ -679,7 +780,12 @@ export default function App() {
             {/* Quick Pick — only once clocked in, same gate as web's dashboard */}
             {clockState !== "idle" && (
               <div className="flex-1 min-w-0">
-                <QuickPickPanel onQuickSwitch={handleQuickSwitch} disabled={actionPending} />
+                <QuickPickPanel
+                  onQuickSwitch={handleQuickSwitch}
+                  disabled={actionPending}
+                  clientPlace={clientPlace}
+                  clientPick={clientPick}
+                />
               </div>
             )}
           </div>
@@ -711,7 +817,7 @@ export default function App() {
             </div>
           )}
           <TaskWidgetsTabs
-            tasks={viewAsVaId ? viewedTasks : tasks}
+            tasks={viewAsVaId ? viewedTasks : placeTasks}
             loading={viewAsVaId ? viewedTasksLoading : tasksLoading}
             selectedId={selectedTask?.id ?? null}
             onSelect={setSelectedTask}
@@ -726,6 +832,7 @@ export default function App() {
             hasActiveTask={Boolean(sessionRow?.active_task?.logId && !isOnBreak(sessionRow.active_task))}
             actionPending={actionPending}
             onStartAdHoc={handleStartAdHoc}
+            clientPlace={clientPlace}
             isAdmin={Boolean(profile?.role && profile.role !== "va")}
             teamMembers={teamMembers}
             viewAsVaId={viewAsVaId}

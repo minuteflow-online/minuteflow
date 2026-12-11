@@ -415,6 +415,8 @@ export interface AdHocTaskInput {
   client_name: string;
   /** Client Notes, typed before Start — saved on the NEW task's log. */
   client_memo: string;
+  /** The client team this counts toward ("Working for"); null = the agency. */
+  organization_id?: string | null;
 }
 
 /** What the "Close Current Task" wizard collects — status + memo go on the
@@ -485,6 +487,7 @@ export async function startAdHocTask(
         project: input.project || null,
         account: input.account || null,
         client_name: input.client_name || null,
+        organization_id: input.organization_id ?? null,
         client_memo: input.client_memo.trim() || null,
         start_time: now,
         billable: isBillableCategory(input.category),
@@ -540,6 +543,8 @@ export interface QuickMessageMapping {
   account: string;
   project: string;
   client_name: string;
+  /** Set on a client team's own Quick Pick actions; null = the agency. */
+  organization_id?: string | null;
 }
 
 /** Quick Pick's switch actions (Planning/Sorting, Message for Guidance/
@@ -576,6 +581,7 @@ export async function startQuickSwitch(
         project: mapping.project || null,
         account: mapping.account || null,
         client_name: mapping.client_name || null,
+        organization_id: mapping.organization_id ?? null,
         start_time: now,
         billable: isBillableCategory(mapping.category),
         billing_type: "hourly",
@@ -748,6 +754,18 @@ export async function endBreak(
     return { ok: true, session: rows[0] };
   }
 
+  // The resumed log belongs to the same client as the one the break cut
+  // short — same as the web dashboard's post-break Resume. Without it a
+  // client task would restart as agency time, which the time-log place guard
+  // refuses for anyone working for a client.
+  let resumeOrgId: string | null = null;
+  if (resumeTask.logId) {
+    const prev = await query<{ organization_id: string | null }[]>("time_logs", {
+      filters: `id=eq.${Number(resumeTask.logId)}&select=organization_id`,
+    }).catch(() => [] as { organization_id: string | null }[]);
+    resumeOrgId = prev[0]?.organization_id ?? null;
+  }
+
   let log: { id: number };
   try {
     const rows = await query<{ id: number }[]>("time_logs", {
@@ -763,6 +781,7 @@ export async function endBreak(
         project: resumeTask.project || null,
         account: resumeTask.account || null,
         client_name: resumeTask.client_name || null,
+        organization_id: resumeOrgId,
         client_memo: resumeTask.client_memo || null,
         internal_memo: resumeTask.internal_memo || null,
         start_time: now,

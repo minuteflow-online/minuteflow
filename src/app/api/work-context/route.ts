@@ -4,12 +4,15 @@ import { getWorkContext } from "@/lib/workContext";
 
 export const dynamic = "force-dynamic";
 
-/** The signed-in person (never a client login), or a Response to return. */
-async function caller(): Promise<{ userId: string } | Response> {
-  const supabase = await createClient();
+/** The signed-in person (never a client login), or a Response to return.
+ *  Takes the browser's cookie, or a Bearer token from the desktop app, which
+ *  has no cookies (same fallback as /api/project-messages). */
+async function caller(request: Request): Promise<{ userId: string } | Response> {
+  const bearerToken = request.headers.get("authorization")?.replace(/^Bearer\s+/i, "") || undefined;
+  const supabase = await createClient(bearerToken);
   const {
     data: { user },
-  } = await supabase.auth.getUser();
+  } = await supabase.auth.getUser(bearerToken);
   if (!user) return Response.json({ error: "Unauthorized" }, { status: 401 });
   const { data: me } = await supabase.from("profiles").select("role").eq("id", user.id).single();
   if (!me || me.role === "client") return Response.json({ error: "Forbidden" }, { status: 403 });
@@ -17,8 +20,8 @@ async function caller(): Promise<{ userId: string } | Response> {
 }
 
 /** GET /api/work-context — where the caller is working now and where else they can switch to. */
-export async function GET() {
-  const who = await caller();
+export async function GET(request: Request) {
+  const who = await caller(request);
   if (who instanceof Response) return who;
   return Response.json(await getWorkContext(serviceClient(), who.userId));
 }
@@ -30,7 +33,7 @@ export async function GET() {
  * client to another: they finish or stop it first.
  */
 export async function POST(request: Request) {
-  const who = await caller();
+  const who = await caller(request);
   if (who instanceof Response) return who;
 
   const body = (await request.json().catch(() => ({}))) as { organizationId?: unknown };
