@@ -65,11 +65,44 @@ function todoNote(t: QueueTask, withProgress: boolean): string | null {
   return withProgress ? `${t.todosDone}/${t.todos} to-dos` : `${t.todos} to-dos`;
 }
 
-/** The memo line plus an indented detail line, skipping whatever is absent. */
-function taskBlock(t: QueueTask, details: (string | null)[]): string[] {
-  const kept = [whereLine(t), ...details].filter(Boolean);
+/**
+ * Telegram has no coloured text — bold, italic, underline, strikethrough and
+ * monospace are the whole set — so emoji carry the colour instead, and weight
+ * carries the rest. A wall of same-weight text joined by middots is what made
+ * the first version unreadable.
+ */
+const em = (s: string) => `<i>${esc(s)}</i>`;
+const strong = (s: string) => `<b>${esc(s)}</b>`;
+
+/**
+ * An icon plus its value. The icon is the separator: it marks where one field
+ * ends and the next begins far more sharply than a middot does, and it sits in
+ * the same position on every task, so the eye can jump straight to the field
+ * it wants instead of reading the line to find it.
+ */
+const chip = (icon: string, value: string) => `${icon} ${value}`;
+
+/** Where the work lives. */
+const WHERE = "🏢";
+/** Time: budgeted at clock-in, spent at clock-out. */
+const BUDGET = "⏳";
+const SPENT = "⏱";
+/** To-do counts. */
+const TODOS = "☑️";
+
+/**
+ * The memo, then where it lives, then its figures — three short lines rather
+ * than one long one. One line reads fine in this file and wraps into mush on a
+ * phone, which is exactly what happened to the first shift alert.
+ */
+function taskBlock(t: QueueTask, figures: (string | null)[]): string[] {
   const lines = [`• ${esc(taskLabel(t))}`];
-  if (kept.length > 0) lines.push(`   ${esc(kept.join(" · "))}`);
+  const where = whereLine(t);
+  if (where) lines.push(`   ${chip(WHERE, em(where))}`);
+  const kept = figures.filter(Boolean);
+  // Two spaces, not a middot: the icons already separate the fields, and a
+  // middot between them would be one more thing on the line to look past.
+  if (kept.length > 0) lines.push(`   ${kept.join("  ")}`);
   return lines;
 }
 
@@ -109,9 +142,19 @@ export function formatAgenda(tasks: QueueTask[]): string | null {
     const group = tasks.filter((t) => t.status === status);
     if (group.length === 0) continue;
     lines.push("", `<i>${heading}</i>`);
-    for (const t of group) {
+    for (const [index, t] of group.entries()) {
       if (listed >= MAX_LISTED) break;
-      lines.push(...taskBlock(t, [budget(t.planned_minutes), todoNote(t, false)]));
+      const note = todoNote(t, false);
+      // A blank line between tasks, but not between a heading and the first
+      // task under it. Three lines each with nothing between them is one block
+      // of text again, which is the problem this is solving.
+      if (index > 0) lines.push("");
+      lines.push(
+        ...taskBlock(t, [
+          chip(BUDGET, strong(budget(t.planned_minutes))),
+          note && chip(TODOS, esc(note)),
+        ])
+      );
       listed++;
     }
   }
@@ -121,12 +164,26 @@ export function formatAgenda(tasks: QueueTask[]): string | null {
 }
 
 /**
- * The clock-out recap: what was touched today, and whether it was handed in.
+ * Green for done, amber for still going, red for not handed in.
  *
- * Both halves of the status are shown because they answer different
- * questions. "Complete" is about the work; "Submitted" is about whether Toni
- * can see it — they submit daily whatever state the work is in, so
- * "In progress/Not submitted" is the line worth noticing.
+ * The two halves of the status answer different questions and so get a chip
+ * each rather than one "Complete/Submitted" run. "Complete" is about the work;
+ * "Submitted" is about whether Toni can see it — they submit daily whatever
+ * state the work is in, so a red dot next to amber is the line worth noticing,
+ * and it can be spotted without reading a word.
+ */
+function doneChip(status: string): string {
+  return status === "in_progress"
+    ? chip("🟡", strong("In progress"))
+    : chip("✅", strong("Complete"));
+}
+
+function handedChip(submitted: boolean): string {
+  return submitted ? chip("📨", strong("Submitted")) : chip("🔴", strong("Not submitted"));
+}
+
+/**
+ * The clock-out recap: what was touched today, and whether it was handed in.
  */
 export function formatRecap(tasks: TackledTask[]): string | null {
   if (tasks.length === 0) return null;
@@ -140,20 +197,30 @@ export function formatRecap(tasks: TackledTask[]): string | null {
     "",
   ];
 
-  for (const t of tasks.slice(0, MAX_LISTED)) {
-    const done = t.status === "in_progress" ? "In progress" : "Complete";
-    const handed = t.submitted ? "Submitted" : "Not submitted";
+  for (const [index, t] of tasks.slice(0, MAX_LISTED).entries()) {
+    const note = todoNote(t, true);
+    // See formatAgenda: three lines a task need a blank line between them.
+    if (index > 0) lines.push("");
     lines.push(
-      ...taskBlock(t, [humanDuration(t.workedMs), `${done}/${handed}`, todoNote(t, true)])
+      ...taskBlock(t, [
+        chip(SPENT, strong(humanDuration(t.workedMs))),
+        doneChip(t.status),
+        handedChip(t.submitted),
+        note && chip(TODOS, esc(note)),
+      ])
     );
   }
   if (tasks.length > MAX_LISTED) lines.push(`…and ${tasks.length - MAX_LISTED} more`);
 
   // Split rather than one total: the second number says what is still sitting
-  // unseen at the end of the day.
+  // unseen at the end of the day — green when that is nothing, since a red dot
+  // against 0m would be crying wolf on a day that went fine.
   lines.push(
     "",
-    `⏱ Submitted <b>${humanDuration(submittedMs)}</b> · To submit <b>${humanDuration(pendingMs)}</b>`
+    [
+      chip("📨", `Submitted ${strong(humanDuration(submittedMs))}`),
+      chip(pendingMs > 0 ? "🔴" : "✅", `To submit ${strong(humanDuration(pendingMs))}`),
+    ].join("  ")
   );
   return lines.join("\n");
 }
