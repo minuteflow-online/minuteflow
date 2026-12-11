@@ -16,6 +16,7 @@ import { sendTelegram, sendTelegramTo, telegramEnabled, esc } from "@/lib/telegr
 import { clockInGreeting, clockOutGreeting, timeOfDayGreeting } from "@/lib/clockInGreeting";
 import { ORG_TIMEZONE } from "@/lib/taskSchedule";
 import { shiftSummaryLine } from "@/lib/shiftSummary";
+import { buildAgenda, buildRecap } from "@/lib/shiftAgenda";
 
 export const dynamic = "force-dynamic";
 
@@ -242,6 +243,13 @@ export async function POST(request: Request) {
   if (greeting === "failed") lines.push("⚠️ Message FAILED to send.");
   if (greeting === "unlinked") lines.push("⚠️ No Telegram link — no message sent.");
 
+  // What they are walking into. The same list their dashboard shows, so the
+  // alert and their screen agree on what "on queue" means.
+  if (event === "clock_in" && userId) {
+    const agenda = await buildAgenda(admin, userId);
+    if (agenda) lines.push("", agenda);
+  }
+
   // The day's totals, on the clock-out line only. Answering "how long did she
   // actually work?" used to mean opening the admin panel every time. Private
   // to this chat — hours are between Toni and the person, not team reading.
@@ -250,6 +258,12 @@ export async function POST(request: Request) {
       clockOutTime: payload.record.clock_out_time,
     });
     if (summary) lines.push(summary);
+
+    // Then what those hours went on, and what was handed in. The totals say
+    // how long the day was; this says whether anything reached Toni, which is
+    // the question the totals cannot answer.
+    const recap = await buildRecap(admin, userId, payload.record.session_date);
+    if (recap) lines.push("", recap);
   }
 
   await sendTelegram("ops", lines.join("\n"));
