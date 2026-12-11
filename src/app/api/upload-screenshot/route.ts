@@ -5,6 +5,8 @@ import { NextRequest } from "next/server";
 import { buildGoogleAuthClient, refreshGoogleToken } from "@/lib/google-token";
 import { verifyExtensionToken } from "@/lib/extensionAuth";
 import { isOnBreak, isOnPersonal } from "@/lib/breakState";
+import { screenshotRefusal } from "@/lib/screenshotGuard";
+import { vaBoardScope } from "@/lib/clientAdminAccess";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 30;
@@ -224,9 +226,9 @@ export async function POST(request: NextRequest) {
 
     const { data: logEntry } = await supabase
       .from("time_logs")
-      .select("full_name, username, task_name, category")
+      .select("full_name, username, task_name, category, user_id, start_time, end_time, organization_id")
       .eq("id", Number(logId))
-      .single();
+      .maybeSingle();
 
     if (logEntry) {
       vaName = logEntry.full_name || logEntry.username || "Unknown";
@@ -257,6 +259,33 @@ export async function POST(request: NextRequest) {
     const capturedAt = capturedAtRaw && !isNaN(Date.parse(capturedAtRaw))
       ? new Date(capturedAtRaw)
       : new Date();
+
+    // Never attach a screenshot to the wrong task — and so the wrong client
+    // (client switcher, Toni 2026-12-10). The task must be this VA's own, must
+    // have been running when the shot was taken, and while it's still running
+    // must be in the place they're "Working for". Anything else is dropped
+    // before it reaches Drive, the same quiet skip as a break (a 200, so the
+    // extension's queue doesn't retry it forever), and logged here.
+    const refusal = screenshotRefusal({
+      log: logEntry
+        ? {
+            user_id: (logEntry.user_id as string | null) ?? null,
+            start_time: (logEntry.start_time as string | null) ?? null,
+            end_time: (logEntry.end_time as string | null) ?? null,
+            organization_id: (logEntry.organization_id as string | null) ?? null,
+          }
+        : null,
+      userId,
+      capturedAt,
+      now: new Date(),
+      board: logEntry && !logEntry.end_time ? await vaBoardScope(supabase, userId) : null,
+    });
+    if (refusal) {
+      console.warn(
+        `[upload-screenshot] refused: ${refusal} — user ${userId}, log ${logId}, captured ${capturedAt.toISOString()}, source ${source}`
+      );
+      return Response.json({ ok: true, skipped: refusal });
+    }
 
     // Build Drive filename (Eastern time, directly readable — see formatEasternTimestamp).
     // `source` is prefixed, never appended, so the timestamp stays anchored at
