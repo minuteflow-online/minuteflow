@@ -41,12 +41,22 @@ describe("formatAgenda", () => {
     expect(out).toContain("2 tasks · 5h 30m projected");
   });
 
-  it("says nothing about projected time when no task carries a budget", () => {
-    // Most of Neil's and Rhealin's queues have none; "0m projected" would be
-    // a statement about the data, not the day.
+  it("names a missing budget as NTB rather than leaving a gap", () => {
+    // Toni is rolling time budgets out. A silent gap looks the same as a task
+    // nobody has got to; NTB says which ones still need one.
     const out = formatAgenda([task({ planned_minutes: null })])!;
-    expect(out).toContain("1 task");
-    expect(out).not.toContain("projected");
+    expect(out).toContain("NTB");
+    expect(out).toContain("no time budgets set");
+  });
+
+  it("says how many are budgeted when only some are", () => {
+    // Neil has 0 of 10, Shem 12 of 12. A partial total would otherwise read
+    // as the whole day.
+    const out = formatAgenda([
+      task({ id: 1, planned_minutes: 240 }),
+      task({ id: 2, planned_minutes: null }),
+    ])!;
+    expect(out).toContain("4h projected (1 of 2 budgeted)");
   });
 
   it("separates in progress from not started", () => {
@@ -72,7 +82,7 @@ describe("formatAgenda", () => {
   });
 
   it("omits account and project when the task has neither", () => {
-    const out = formatAgenda([task({ account: null, project: null, planned_minutes: null })])!;
+    const out = formatAgenda([task({ account: null, project: null })])!;
     expect(out).not.toContain(" / ");
   });
 });

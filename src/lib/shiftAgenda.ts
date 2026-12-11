@@ -49,9 +49,15 @@ function whereLine(t: QueueTask): string | null {
   return parts.length > 0 ? parts.join(" / ") : null;
 }
 
-/** "4h", "45m" — budgets are whole minutes, so no seconds to worry about. */
-function budget(minutes: number | null): string | null {
-  return minutes && minutes > 0 ? humanDuration(minutes * 60_000) : null;
+/**
+ * "4h", "45m", or "NTB" where no time budget is set.
+ *
+ * Said out loud rather than left blank. Toni is rolling time budgets out, and
+ * a silent gap looks the same as a task nobody has got to — NTB names which
+ * tasks still need one. Budgets are whole minutes, so no seconds to show.
+ */
+function budget(minutes: number | null): string {
+  return minutes && minutes > 0 ? humanDuration(minutes * 60_000) : "NTB";
 }
 
 function todoNote(t: QueueTask, withProgress: boolean): string | null {
@@ -77,9 +83,17 @@ function taskBlock(t: QueueTask, details: (string | null)[]): string[] {
 export function formatAgenda(tasks: QueueTask[]): string | null {
   if (tasks.length === 0) return null;
 
-  const projectedMinutes = tasks.reduce((sum, t) => sum + (t.planned_minutes ?? 0), 0);
+  // The projected total only covers the tasks that carry a budget, so it says
+  // how many that is whenever some are missing. Without that, a queue where
+  // two of twelve are budgeted reads as a four-hour day.
+  const budgeted = tasks.filter((t) => (t.planned_minutes ?? 0) > 0);
+  const projectedMinutes = budgeted.reduce((sum, t) => sum + (t.planned_minutes ?? 0), 0);
   const projected =
-    projectedMinutes > 0 ? ` · ${humanDuration(projectedMinutes * 60_000)} projected` : "";
+    budgeted.length === 0
+      ? " · no time budgets set"
+      : budgeted.length === tasks.length
+        ? ` · ${humanDuration(projectedMinutes * 60_000)} projected`
+        : ` · ${humanDuration(projectedMinutes * 60_000)} projected (${budgeted.length} of ${tasks.length} budgeted)`;
 
   const lines = [
     `📋 <b>On queue</b> — ${tasks.length} task${tasks.length === 1 ? "" : "s"}${projected}`,
