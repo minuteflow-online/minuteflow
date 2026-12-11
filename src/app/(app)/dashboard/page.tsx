@@ -3780,9 +3780,9 @@ export default function DashboardPage() {
             </svg>
             <span>
               {bannerReason === 'sce-login'
-                ? '⚠️ SCE not connected — please log in to your extension to enable screenshots.'
+                ? '⚠️ Screen capture not connected — please open the MinuteFlow desktop app and sign in to enable screenshots.'
                 : bannerReason === 'sce'
-                ? '📷 Screenshots paused — your extension went offline. Reshare your screen to keep capturing.'
+                ? '📷 Screenshots paused — the MinuteFlow desktop app went offline. Open it again, or reshare your screen, to keep capturing.'
                 : 'Your screen share stopped. Please reshare to continue tracking.'}
             </span>
           </div>

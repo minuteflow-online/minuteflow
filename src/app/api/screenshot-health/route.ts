@@ -16,9 +16,8 @@ import { sendResendEmail } from "@/lib/sendEmail";
 import { google } from "googleapis";
 import { createClient } from "@supabase/supabase-js";
 import { refreshGoogleToken, getValidAccessToken } from "@/lib/google-token";
-import { telegramEnabled, esc } from "@/lib/telegram";
-import { notifyVaPrivately } from "@/lib/vaNotify";
-import { EXTENSION_LATEST_VERSION, EXTENSION_STORE_URL, isVersionOlder } from "@/lib/extensionVersion";
+import { telegramEnabled } from "@/lib/telegram";
+import { EXTENSION_LATEST_VERSION, isVersionOlder } from "@/lib/extensionVersion";
 
 /**
  * Versions the extension reported from a hardcoded constant rather than its own
@@ -229,26 +228,10 @@ export async function GET(request: NextRequest) {
           `${byId.get(s.user_id as string)?.full_name || byId.get(s.user_id as string)?.username || "Someone"} — ${s.extension_version}`
       );
 
-      // Each person is told directly rather than named on a list the whole team
-      // reads. Their own copy carries the store link, which is the only part
-      // they can act on, and Toni gets a log line per send.
-      for (const s of behind) {
-        const p = byId.get(s.user_id as string);
-        const name = p?.full_name || p?.username || "Someone";
-        await notifyVaPrivately({
-          chatId: p?.telegram_chat_id,
-          userId: s.user_id as string,
-          vaName: name,
-          topic: "Extension update",
-          message: [
-            `🧩 <b>A newer MinuteFlow extension is out</b> — v${esc(EXTENSION_LATEST_VERSION)}`,
-            "",
-            `You are on ${esc(String(s.extension_version))}. Most installs update themselves, so if yours has not, open the store page and update it by hand.`,
-            "",
-            EXTENSION_STORE_URL,
-          ].join("\n"),
-        });
-      }
+      // VAs are no longer told to update the extension: screen capture is the
+      // MinuteFlow desktop app's job now (Toni, 2026-12-11: "we don't do
+      // extensions anymore"), and a nudge to update it only confused people.
+      // Who is still on an old build stays in this report for the admins.
     }
   }
 
