@@ -33,7 +33,9 @@ describe("formatAgenda", () => {
 
   it("puts account, project, budget and to-dos on their own line", () => {
     const out = formatAgenda([task({ todos: 3 })])!;
-    expect(out).toContain("Virtual Concierge / Systems and Operations · 4h · 3 to-dos");
+    expect(out).toContain(
+      "<i>Virtual Concierge / Systems and Operations</i> · <b>4h</b> · 3 to-dos"
+    );
   });
 
   it("totals the projected time across the queue", () => {
@@ -118,6 +120,17 @@ describe("formatRecap", () => {
   it("shows to-dos completed out of the total", () => {
     const out = formatRecap([tackled({ todos: 4, todosDone: 1 })])!;
     expect(out).toContain("1/4 to-dos");
+  });
+
+  // Telegram has no coloured text, so the detail line is read by weight:
+  // italic for where the work lives, bold for the figures.
+  it("sets the place in italic and the figures in bold", () => {
+    const out = formatRecap([
+      tackled({ submitted: true, workedMs: 92 * 60_000, todos: 8, todosDone: 0 }),
+    ])!;
+    expect(out).toContain(
+      "<i>Virtual Concierge / Systems and Operations</i> · <b>1h 32m</b> · <b>Complete/Submitted</b> · 0/8 to-dos"
+    );
   });
 
   it("says nothing when no task was touched", () => {

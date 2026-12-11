@@ -65,11 +65,27 @@ function todoNote(t: QueueTask, withProgress: boolean): string | null {
   return withProgress ? `${t.todosDone}/${t.todos} to-dos` : `${t.todos} to-dos`;
 }
 
-/** The memo line plus an indented detail line, skipping whatever is absent. */
+/**
+ * Weight carries what colour cannot. Telegram has no coloured text — bold,
+ * italic, underline, strikethrough and monospace are the whole set — so the
+ * detail line separates its halves by weight instead: where the work lives in
+ * italic, the figures worth reading in bold. A wall of same-weight text joined
+ * by middots is what made the first version unreadable.
+ */
+const em = (s: string) => `<i>${esc(s)}</i>`;
+const strong = (s: string) => `<b>${esc(s)}</b>`;
+
+/**
+ * The memo line plus an indented detail line, skipping whatever is absent.
+ *
+ * Details arrive already escaped and tagged, so each caller decides what
+ * carries weight.
+ */
 function taskBlock(t: QueueTask, details: (string | null)[]): string[] {
-  const kept = [whereLine(t), ...details].filter(Boolean);
+  const where = whereLine(t);
+  const kept = [where && em(where), ...details].filter(Boolean);
   const lines = [`• ${esc(taskLabel(t))}`];
-  if (kept.length > 0) lines.push(`   ${esc(kept.join(" · "))}`);
+  if (kept.length > 0) lines.push(`   ${kept.join(" · ")}`);
   return lines;
 }
 
@@ -111,7 +127,8 @@ export function formatAgenda(tasks: QueueTask[]): string | null {
     lines.push("", `<i>${heading}</i>`);
     for (const t of group) {
       if (listed >= MAX_LISTED) break;
-      lines.push(...taskBlock(t, [budget(t.planned_minutes), todoNote(t, false)]));
+      const note = todoNote(t, false);
+      lines.push(...taskBlock(t, [strong(budget(t.planned_minutes)), note && esc(note)]));
       listed++;
     }
   }
@@ -143,8 +160,13 @@ export function formatRecap(tasks: TackledTask[]): string | null {
   for (const t of tasks.slice(0, MAX_LISTED)) {
     const done = t.status === "in_progress" ? "In progress" : "Complete";
     const handed = t.submitted ? "Submitted" : "Not submitted";
+    const note = todoNote(t, true);
     lines.push(
-      ...taskBlock(t, [humanDuration(t.workedMs), `${done}/${handed}`, todoNote(t, true)])
+      ...taskBlock(t, [
+        strong(humanDuration(t.workedMs)),
+        strong(`${done}/${handed}`),
+        note && esc(note),
+      ])
     );
   }
   if (tasks.length > MAX_LISTED) lines.push(`…and ${tasks.length - MAX_LISTED} more`);
