@@ -110,7 +110,7 @@ export async function POST(request: Request) {
         "✅ <b>Connected</b>",
         "",
         `Hi ${esc(who)} — MinuteFlow can now reach you here.`,
-        "You will get a message if your session goes quiet or if your screenshots stop uploading from the MinuteFlow desktop app. Nothing here is shared with the team.",
+        "You will get a message if your session goes quiet or if your screenshots stop uploading (from the MinuteFlow desktop app, or the extension on a Mac). Nothing here is shared with the team.",
       ].join("\n"),
       "va"
     );

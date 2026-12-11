@@ -1,6 +1,7 @@
 import { createClient } from "@supabase/supabase-js";
 import { notifyVaPrivately } from "./vaNotify";
 import { sendTelegram, esc } from "./telegram";
+import { captureAppFor } from "./captureApp";
 
 /**
  * Flags a VA whose screen has not changed for 15 minutes while a task is running.
@@ -212,7 +213,7 @@ export async function checkStaticScreens(
           [
             `📡 <b>${esc(who)}</b> — captures stopped arriving`,
             "",
-            `Nothing for ${Math.round(STATIC_WINDOW_MS / 60000)} minutes, but the MinuteFlow desktop app is still checking in. That points at the upload path rather than at her.`,
+            `Nothing for ${Math.round(STATIC_WINDOW_MS / 60000)} minutes, but her screen capture app is still checking in. That points at the upload path rather than at her.`,
             "",
             "No message was sent to her and her session was left alone.",
           ].join("\n")
@@ -233,6 +234,12 @@ export async function checkStaticScreens(
       // innocent explanations — reading, a call, a second monitor, a closed or
       // signed-out desktop app — and the useful thing is for them to check and
       // decide, not to be told they are idle.
+      //
+      // Named after the app they actually capture with: the desktop app, or
+      // the extension for anyone on a Mac (Flordeliz), where no desktop app
+      // exists yet — see captureApp.ts.
+      const app = await captureAppFor(supabase, c.user_id);
+      const appName = app === "desktop" ? "the MinuteFlow desktop app" : "your MinuteFlow extension";
       await notifyVaPrivately({
         chatId: prof.telegram_chat_id as number | null,
         userId: c.user_id,
@@ -245,9 +252,11 @@ export async function checkStaticScreens(
           ? [
               "🖥️ <b>Your screenshots have stopped</b>",
               "",
-              `Hi ${esc(who)} — MinuteFlow has not received any screenshots in the last ${Math.round(STATIC_WINDOW_MS / 60000)} minutes, and the MinuteFlow desktop app has not checked in either.`,
+              `Hi ${esc(who)} — MinuteFlow has not received any screenshots in the last ${Math.round(STATIC_WINDOW_MS / 60000)} minutes, and ${appName} has not checked in either.`,
               "",
-              "Please open the MinuteFlow desktop app and make sure it is running and you are signed in — that is the most common cause.",
+              app === "desktop"
+                ? "Please open the MinuteFlow desktop app and make sure it is running and you are signed in — that is the most common cause."
+                : "Please open your MinuteFlow extension and make sure you are logged in — that is the most common cause.",
               "",
               "Your session is still running and nothing has been changed.",
             ].join("\n")
@@ -256,7 +265,9 @@ export async function checkStaticScreens(
               "",
               `Hi ${esc(who)} — your last few captures look identical, so MinuteFlow cannot tell whether your screen is being recorded properly.`,
               "",
-              "Could you check that the MinuteFlow desktop app is open, you are signed in, and your screenshots are going through? If you have stepped away, a break or a clock-out keeps your log accurate.",
+              app === "desktop"
+                ? "Could you check that the MinuteFlow desktop app is open, you are signed in, and your screenshots are going through? If you have stepped away, a break or a clock-out keeps your log accurate."
+                : "Could you open MinuteFlow and check your screenshots are going through — and that you're still logged into your extension? If you have stepped away, a break or a clock-out keeps your log accurate.",
               "",
               "Your session is still running and nothing has been changed.",
             ].join("\n"),

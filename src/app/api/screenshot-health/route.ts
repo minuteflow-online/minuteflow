@@ -16,8 +16,10 @@ import { sendResendEmail } from "@/lib/sendEmail";
 import { google } from "googleapis";
 import { createClient } from "@supabase/supabase-js";
 import { refreshGoogleToken, getValidAccessToken } from "@/lib/google-token";
-import { telegramEnabled } from "@/lib/telegram";
-import { EXTENSION_LATEST_VERSION, isVersionOlder } from "@/lib/extensionVersion";
+import { telegramEnabled, esc } from "@/lib/telegram";
+import { notifyVaPrivately } from "@/lib/vaNotify";
+import { EXTENSION_LATEST_VERSION, EXTENSION_STORE_URL, isVersionOlder } from "@/lib/extensionVersion";
+import { captureAppFor } from "@/lib/captureApp";
 
 /**
  * Versions the extension reported from a hardcoded constant rather than its own
@@ -228,10 +230,39 @@ export async function GET(request: NextRequest) {
           `${byId.get(s.user_id as string)?.full_name || byId.get(s.user_id as string)?.username || "Someone"} — ${s.extension_version}`
       );
 
-      // VAs are no longer told to update the extension: screen capture is the
-      // MinuteFlow desktop app's job now (Toni, 2026-12-11: "we don't do
-      // extensions anymore"), and a nudge to update it only confused people.
-      // Who is still on an old build stays in this report for the admins.
+      // Desktop users are not told to update the extension: the desktop app
+      // captures for them (Toni, 2026-12-11: "we don't do extensions anymore"),
+      // and the nudge only confused people. Mac users still capture with the
+      // extension — no desktop app for them yet (Neil, 2026-12-11) — so they
+      // keep getting it, privately, with the store link. Only people who took
+      // a screenshot in the last 14 days: someone who left months ago on an
+      // old build shouldn't get a daily message.
+      const since = new Date(Date.now() - 14 * 24 * 60 * 60 * 1000).toISOString();
+      for (const s of behind) {
+        const uid = s.user_id as string;
+        const { count: recent } = await supabase
+          .from("task_screenshots")
+          .select("id", { count: "exact", head: true })
+          .eq("user_id", uid)
+          .gte("created_at", since);
+        if (!recent) continue;
+        if ((await captureAppFor(supabase, uid)) !== "extension") continue;
+        const p = byId.get(uid);
+        const name = p?.full_name || p?.username || "Someone";
+        await notifyVaPrivately({
+          chatId: p?.telegram_chat_id,
+          userId: uid,
+          vaName: name,
+          topic: "Extension update",
+          message: [
+            `🧩 <b>A newer MinuteFlow extension is out</b> — v${esc(EXTENSION_LATEST_VERSION)}`,
+            "",
+            `You are on ${esc(String(s.extension_version))}. Most installs update themselves, so if yours has not, open the store page and update it by hand.`,
+            "",
+            EXTENSION_STORE_URL,
+          ].join("\n"),
+        });
+      }
     }
   }
 
