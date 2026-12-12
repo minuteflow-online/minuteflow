@@ -7,7 +7,9 @@ export const dynamic = "force-dynamic";
  *
  * GET    → the people who run the org (owner + co-admins, pending co-admin
  *          invites) and its VAs with work details only — never phone,
- *          address, birthday, emergency contact or payment accounts.
+ *          address, birthday, emergency contact or payment accounts. A VA's
+ *          email only for VAs this client brought onto MinuteFlow themselves
+ *          (their invite or Add VA) — never for agency VAs assigned to them.
  * PATCH  { vaId, role: "va" | "manager" } → change a VA's org role. Their
  *          company-wide role (profiles.role) is never touched.
  * DELETE { vaId } → take a VA off this org's team. Their account and their
@@ -15,7 +17,7 @@ export const dynamic = "force-dynamic";
  */
 
 const VA_WORK_COLUMNS =
-  "id, full_name, username, avatar_url, position, department, work_days, shift_start, shift_end, shift_hours";
+  "id, full_name, username, avatar_url, position, department, work_days, shift_start, shift_end, shift_hours, is_active, created_at, employment_type";
 
 export async function GET() {
   const auth = await requireClientOrgVaIds();
@@ -52,6 +54,24 @@ export async function GET() {
     ? await admin.from("profiles").select(VA_WORK_COLUMNS).in("id", activeIds)
     : { data: [] as Record<string, unknown>[] };
   const profileById = new Map((vaProfiles ?? []).map((p) => [p.id as string, p]));
+
+  // VAs whose account this client made (their invite or Add VA): the client
+  // typed that email in, so they see it back, plus whether it's confirmed.
+  const { data: addedRows } = activeIds.length
+    ? await admin
+        .from("invitations")
+        .select("used_by")
+        .eq("organization_id", organizationId)
+        .is("org_role", null)
+        .in("used_by", activeIds)
+    : { data: [] as Array<{ used_by: string }> };
+  const addedHere = new Map<string, { email: string | null; confirmed: boolean }>();
+  await Promise.all(
+    [...new Set((addedRows ?? []).map((r) => r.used_by as string))].map(async (id) => {
+      const { data } = await admin.auth.admin.getUserById(id);
+      addedHere.set(id, { email: data?.user?.email ?? null, confirmed: Boolean(data?.user?.email_confirmed_at) });
+    })
+  );
   const invitedEmail = new Map<string, string>();
   await Promise.all(
     invitedIds.map(async (id) => {
@@ -77,6 +97,13 @@ export async function GET() {
         shiftStart: (p?.shift_start as string | null) ?? null,
         shiftEnd: (p?.shift_end as string | null) ?? null,
         shiftHours: (p?.shift_hours as number | null) ?? null,
+        username: (p?.username as string | null) ?? null,
+        isActive: p ? p.is_active !== false : true,
+        accountCreatedAt: (p?.created_at as string | null) ?? null,
+        employmentType: (p?.employment_type as string | null) ?? null,
+        addedByYou: addedHere.has(m.va_id as string),
+        email: addedHere.get(m.va_id as string)?.email ?? null,
+        emailConfirmed: addedHere.get(m.va_id as string)?.confirmed ?? true,
       };
     })
     .sort((a, b) => a.fullName.localeCompare(b.fullName));

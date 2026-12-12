@@ -1,0 +1,48 @@
+import { describe, it, expect, vi } from "vitest";
+
+vi.mock("@/lib/sendEmail", () => ({ sendResendEmailAlways: vi.fn() }));
+vi.mock("@/lib/notifyOne", () => ({ notifyOne: vi.fn() }));
+
+import { readAddVaInput, readInviteExtras } from "./orgInvites";
+
+describe("readInviteExtras", () => {
+  it("accepts the staff pop-up's employment types and a trimmed note", () => {
+    expect(readInviteExtras({ employment_type: "part_time", message: "  Welcome aboard!  " })).toEqual({
+      employmentType: "part_time",
+      message: "Welcome aboard!",
+    });
+  });
+  it("blank fields become null", () => {
+    expect(readInviteExtras({ employment_type: "", message: "   " })).toEqual({ employmentType: null, message: null });
+    expect(readInviteExtras({})).toEqual({ employmentType: null, message: null });
+  });
+  it("refuses a made-up employment type and an over-long note", () => {
+    expect(readInviteExtras({ employment_type: "boss" })).toHaveProperty("error");
+    expect(readInviteExtras({ message: "x".repeat(1001) })).toHaveProperty("error");
+  });
+});
+
+describe("readAddVaInput", () => {
+  const ok = { email: " Ana@Example.com ", password: "secret1", username: "ana_v", full_name: " Ana Reyes ", department: "Marketing", position: "" };
+  it("tidies a good form: lower-case email, trimmed name, blank position → null", () => {
+    expect(readAddVaInput(ok)).toEqual({
+      email: "ana@example.com",
+      password: "secret1",
+      username: "ana_v",
+      fullName: "Ana Reyes",
+      department: "Marketing",
+      position: null,
+    });
+  });
+  it("needs every required field, like staff Add VA", () => {
+    for (const key of ["email", "password", "username", "full_name"]) {
+      expect(readAddVaInput({ ...ok, [key]: "" })).toHaveProperty("error");
+    }
+  });
+  it("refuses a bad email, a short password and a username with spaces or symbols", () => {
+    expect(readAddVaInput({ ...ok, email: "not-an-email" })).toHaveProperty("error");
+    expect(readAddVaInput({ ...ok, password: "12345" })).toHaveProperty("error");
+    expect(readAddVaInput({ ...ok, username: "ana reyes" })).toHaveProperty("error");
+    expect(readAddVaInput({ ...ok, username: "ana%" })).toHaveProperty("error");
+  });
+});

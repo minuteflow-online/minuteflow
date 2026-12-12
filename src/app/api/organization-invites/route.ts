@@ -1,17 +1,19 @@
 import { createClient as createAdminClient } from "@supabase/supabase-js";
-import { sendResendEmailAlways } from "@/lib/sendEmail";
 import { createClient } from "@/lib/supabase/server";
-import { escapeHtml } from "@/lib/richText";
-import { notifyOne } from "@/lib/notifyOne";
 import { randomBytes } from "crypto";
-import type { SupabaseClient } from "@supabase/supabase-js";
+import {
+  findAuthUserByEmail,
+  inviteExistingAccount,
+  notifyExistingVa,
+  readInviteExtras,
+  sendSignupInviteEmail,
+} from "@/lib/orgInvites";
 
 export const dynamic = "force-dynamic";
 
 const SUPABASE_URL = process.env.NEXT_PUBLIC_SUPABASE_URL!;
 const SUPABASE_SERVICE_ROLE_KEY = process.env.SUPABASE_SERVICE_ROLE_KEY!;
 const SITE_URL = process.env.NEXT_PUBLIC_SITE_URL || "https://minuteflow.click";
-const RESEND_API_KEY = process.env.RESEND_API_KEY!;
 
 function makeAdminClient() {
   return createAdminClient(SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY, {
@@ -49,25 +51,8 @@ async function verifyClient(): Promise<
 }
 
 /**
- * Finds an auth user by email. listUsers() pages (50 by default), so a bare
- * call only ever searched the first page and silently missed everyone else.
- */
-async function findAuthUserByEmail(admin: SupabaseClient, email: string) {
-  const perPage = 1000;
-  for (let page = 1; page <= 50; page++) {
-    const { data, error } = await admin.auth.admin.listUsers({ page, perPage });
-    if (error) throw error;
-    const users = data?.users ?? [];
-    const hit = users.find((u) => u.email?.toLowerCase() === email);
-    if (hit) return hit;
-    if (users.length < perPage) return null;
-  }
-  return null;
-}
-
-/**
  * POST /api/organization-invites
- * Body: { email: string }
+ * Body: { email: string, employment_type?: string, message?: string }
  * Client only. An existing account is never added outright: only a plain VA
  * account can be invited, and it joins as "invited" — the client gets no
  * access to them until the VA accepts on their own dashboard
@@ -79,12 +64,14 @@ export async function POST(request: Request) {
   if (authResult instanceof Response) return authResult;
   const { userId, organizationId, orgName } = authResult;
 
-  const body = await request.json();
-  const { email } = body as { email: string };
+  const body = (await request.json().catch(() => ({}))) as { email?: unknown; employment_type?: unknown; message?: unknown };
+  const email = typeof body.email === "string" ? body.email.trim() : "";
 
   if (!email || !email.includes("@")) {
     return Response.json({ error: "Valid email is required" }, { status: 400 });
   }
+  const extras = readInviteExtras(body);
+  if ("error" in extras) return Response.json({ error: extras.error }, { status: 400 });
   const normalizedEmail = email.toLowerCase();
 
   const adminClient = makeAdminClient();
@@ -98,51 +85,15 @@ export async function POST(request: Request) {
   }
 
   if (existingUser) {
-    // Only a plain VA account can be invited — never staff (admin, manager,
-    // founder, …) or another client. Nothing is sent for those, but the reply
-    // is the same one every invite gets, so it never confirms that an email
-    // belongs to someone on MinuteFlow.
-    const { data: inviteeProfile } = await adminClient
-      .from("profiles")
-      .select("role")
-      .eq("id", existingUser.id)
-      .maybeSingle();
-    if (inviteeProfile?.role !== "va") {
-      return Response.json({ success: true, message: inviteSentMessage(email) });
-    }
-
-    const { data: existingMember } = await adminClient
-      .from("organization_members")
-      .select("id, status")
-      .eq("organization_id", organizationId)
-      .eq("va_id", existingUser.id)
-      .maybeSingle();
-
-    if (existingMember) {
-      return Response.json(
-        {
-          error:
-            existingMember.status === "active"
-              ? "This person is already on your team."
-              : "You've already invited this person — they haven't accepted yet.",
-        },
-        { status: 409 }
-      );
-    }
-
-    const { error: memberError } = await adminClient.from("organization_members").insert({
-      organization_id: organizationId,
-      va_id: existingUser.id,
-      status: "invited",
-      invited_by: userId,
+    const result = await inviteExistingAccount(adminClient, {
+      user: existingUser,
+      email: normalizedEmail,
+      organizationId,
+      invitedBy: userId,
+      orgName,
+      message: extras.message,
     });
-
-    if (memberError) {
-      return Response.json({ error: memberError.message }, { status: 500 });
-    }
-
-    await notifyExistingVa(adminClient, { vaId: existingUser.id, email: normalizedEmail, senderId: userId, orgName });
-
+    if ("error" in result) return Response.json({ error: result.error }, { status: result.status });
     return Response.json({ success: true, message: inviteSentMessage(email) });
   }
 
@@ -183,6 +134,8 @@ export async function POST(request: Request) {
     invited_by: userId,
     expires_at: expiresAt,
     organization_id: organizationId,
+    employment_type: extras.employmentType,
+    message: extras.message,
   });
 
   if (insertError) {
@@ -190,7 +143,7 @@ export async function POST(request: Request) {
   }
 
   const inviteUrl = `${SITE_URL}/invite?code=${code}`;
-  const resendRes = await sendSignupInviteEmail({ email: normalizedEmail, orgName, inviteUrl });
+  const resendRes = await sendSignupInviteEmail({ email: normalizedEmail, orgName, inviteUrl, message: extras.message });
 
   if (!resendRes.ok) {
     return Response.json({
@@ -261,7 +214,7 @@ export async function PATCH(request: Request) {
   if (typeof inviteId === "string" && UUID.test(inviteId)) {
     const { data: invite } = await admin
       .from("invitations")
-      .select("id, email, expires_at")
+      .select("id, email, expires_at, message")
       .eq("id", inviteId)
       .eq("organization_id", organizationId)
       .is("used_at", null)
@@ -281,7 +234,12 @@ export async function PATCH(request: Request) {
     if (error) return Response.json({ error: error.message }, { status: 500 });
 
     const inviteUrl = `${SITE_URL}/invite?code=${code}`;
-    const res = await sendSignupInviteEmail({ email: invite.email as string, orgName, inviteUrl });
+    const res = await sendSignupInviteEmail({
+      email: invite.email as string,
+      orgName,
+      inviteUrl,
+      message: (invite.message as string | null) ?? null,
+    });
     if (!res.ok) {
       return Response.json({ success: true, warning: "Invite renewed but the email failed to send. Copy the link manually.", inviteUrl });
     }
@@ -346,118 +304,4 @@ export async function DELETE(request: Request) {
     return Response.json({ error: "That invite isn't pending anymore." }, { status: 404 });
   }
   return Response.json({ success: true, message: "Invite cancelled. The link no longer works." });
-}
-
-/** Bell notification + email telling an existing VA about a team invite. */
-async function notifyExistingVa(
-  admin: SupabaseClient,
-  { vaId, email, senderId, orgName }: { vaId: string; email: string; senderId: string; orgName: string }
-) {
-  await notifyOne(admin, {
-    targetUserId: vaId,
-    senderId,
-    content: `${orgName || "A client"} invited you to join their team. Accept or decline it on your dashboard.`,
-    telegram: `${orgName || "A client"} invited you to join their team on MinuteFlow. Open your dashboard to accept or decline.`,
-    topic: "org_invite",
-    linkPath: "/dashboard",
-  });
-
-  await sendResendEmailAlways(
-    {
-      method: "POST",
-      headers: {
-        Authorization: `Bearer ${RESEND_API_KEY}`,
-        "Content-Type": "application/json",
-      },
-      body: JSON.stringify({
-        from: "MinuteFlow <noreply@minuteflow.click>",
-        to: [email],
-        subject: `${orgName} invited you to their team on MinuteFlow`,
-        html: buildInvitedToTeamEmail({ orgName }),
-      }),
-    },
-    { type: "org_invite", label: email, sublabel: "Invited existing user" }
-  ).catch(() => {});
-}
-
-/** The "create your account" email for a signup invite. */
-function sendSignupInviteEmail({ email, orgName, inviteUrl }: { email: string; orgName: string; inviteUrl: string }) {
-  return sendResendEmailAlways(
-    {
-      method: "POST",
-      headers: {
-        Authorization: `Bearer ${RESEND_API_KEY}`,
-        "Content-Type": "application/json",
-      },
-      body: JSON.stringify({
-        from: "MinuteFlow <noreply@minuteflow.click>",
-        to: [email],
-        subject: `You're invited to join ${orgName} on MinuteFlow`,
-        html: buildOrgInviteEmail({ orgName, inviteUrl }),
-      }),
-    },
-    { type: "org_invite", label: email, sublabel: orgName }
-  );
-}
-
-function buildOrgInviteEmail({ orgName: rawOrgName, inviteUrl }: { orgName: string; inviteUrl: string }): string {
-  // The org name is whatever the client typed at signup — escape it.
-  const orgName = escapeHtml(rawOrgName);
-  return `<!DOCTYPE html>
-<html>
-<head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1.0"></head>
-<body style="margin: 0; padding: 0; background-color: #faf6f0; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;">
-  <div style="max-width: 520px; margin: 0 auto; padding: 40px 16px;">
-    <div style="background: #fff; border-radius: 12px; border: 1px solid #e8e0d4; overflow: hidden;">
-      <div style="padding: 32px 36px 24px; border-bottom: 1px solid #e8e0d4;">
-        <div style="font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.8px; color: #9e9080; margin-bottom: 6px;">MinuteFlow</div>
-        <div style="font-size: 24px; font-weight: 700; color: #c0704e;">You're invited!</div>
-        <div style="font-size: 13px; color: #6b5e52; margin-top: 4px;">Join ${orgName}'s team on MinuteFlow</div>
-      </div>
-      <div style="padding: 28px 36px;">
-        <p style="font-size: 14px; color: #3d2b1f; line-height: 1.6; margin: 0 0 20px;">
-          You've been invited to create your MinuteFlow account and start working with <strong>${orgName}</strong>.
-          Click the button below to set up your account — this link is valid for <strong>72 hours</strong>.
-        </p>
-        <div style="text-align: center; margin: 28px 0;">
-          <a href="${inviteUrl}" style="display: inline-block; background: #c0704e; color: #fff; text-decoration: none; font-size: 14px; font-weight: 600; padding: 14px 32px; border-radius: 8px;">
-            Create My Account
-          </a>
-        </div>
-      </div>
-      <div style="padding: 16px 36px; background: #faf6f0; border-top: 1px solid #e8e0d4; text-align: center;">
-        <div style="font-size: 11px; color: #9e9080;">MinuteFlow · Time tracking for virtual assistants</div>
-      </div>
-    </div>
-  </div>
-</body>
-</html>`;
-}
-
-function buildInvitedToTeamEmail({ orgName: rawOrgName }: { orgName: string }): string {
-  const orgName = escapeHtml(rawOrgName);
-  return `<!DOCTYPE html>
-<html>
-<head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1.0"></head>
-<body style="margin: 0; padding: 0; background-color: #faf6f0; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;">
-  <div style="max-width: 520px; margin: 0 auto; padding: 40px 16px;">
-    <div style="background: #fff; border-radius: 12px; border: 1px solid #e8e0d4; overflow: hidden;">
-      <div style="padding: 32px 36px 24px; border-bottom: 1px solid #e8e0d4;">
-        <div style="font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.8px; color: #9e9080; margin-bottom: 6px;">MinuteFlow</div>
-        <div style="font-size: 24px; font-weight: 700; color: #c0704e;">You're invited to a team</div>
-      </div>
-      <div style="padding: 28px 36px;">
-        <p style="font-size: 14px; color: #3d2b1f; line-height: 1.6; margin: 0;">
-          <strong>${orgName}</strong> has invited you to join their team on MinuteFlow. Sign in and
-          you'll see the invite at the top of your dashboard — accept it to start working with them,
-          or decline it. Nothing is shared with them unless you accept.
-        </p>
-      </div>
-      <div style="padding: 16px 36px; background: #faf6f0; border-top: 1px solid #e8e0d4; text-align: center;">
-        <div style="font-size: 11px; color: #9e9080;">MinuteFlow · Time tracking for virtual assistants</div>
-      </div>
-    </div>
-  </div>
-</body>
-</html>`;
 }
