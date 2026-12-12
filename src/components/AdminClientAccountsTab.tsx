@@ -23,6 +23,8 @@ type OrgRow = {
 };
 type Detail = {
   org: { id: string; name: string; createdAt: string; clientType: ClientType; hoursThisMonthMs: number };
+  /** Finance staff only (null for everyone else). */
+  billing: { clientId: number | null; options: Array<{ id: number; name: string; active: boolean }> } | null;
   owner: ClientLogin | null;
   coAdmins: ClientLogin[];
   vas: { id: string; name: string; status: string; orgRole: string; since: string; hoursThisMonthMs: number }[];
@@ -363,6 +365,39 @@ function ClientOrgDetail({
           </select>
         </div>
       </div>
+
+      {/* Billing — which invoices this client sees in their Admin → Billing */}
+      {detail.billing && (
+        <div className="rounded-xl border border-sand bg-white p-4 space-y-3">
+          <h3 className="text-xs font-bold text-espresso uppercase tracking-wide">Billing</h3>
+          <p className="text-[11px] text-stone">
+            Pick who this company&apos;s invoices are made out to. They&apos;ll see those invoices (sent, overdue, partly paid and paid — never drafts) in their Admin → Billing.
+          </p>
+          <div className="flex items-center gap-2">
+            <span className="text-[11px] text-walnut">Bills as</span>
+            <select
+              value={detail.billing.clientId ?? ""}
+              disabled={busy === "billing"}
+              onChange={(e) =>
+                act("billing", "POST", {
+                  action: "set_billing_client",
+                  orgId,
+                  billingClientId: e.target.value === "" ? null : Number(e.target.value),
+                })
+              }
+              className="rounded-lg border border-sand px-2 py-1 text-[11px] text-espresso outline-none bg-white"
+            >
+              <option value="">Not connected</option>
+              {detail.billing.options.map((c) => (
+                <option key={c.id} value={c.id}>
+                  {c.name}
+                  {c.active ? "" : " (inactive)"}
+                </option>
+              ))}
+            </select>
+          </div>
+        </div>
+      )}
 
       {/* People who run it */}
       <div className="rounded-xl border border-sand bg-white p-4 space-y-3">

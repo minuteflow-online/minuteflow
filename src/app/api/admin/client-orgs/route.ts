@@ -96,7 +96,9 @@ export async function GET(request: Request) {
     if (allowed && !allowed.includes(id)) return Response.json({ error: "Not found" }, { status: 404 });
     const detail = await orgDetail(admin, id);
     if (!detail) return Response.json({ error: "Not found" }, { status: 404 });
-    return Response.json(detail);
+    // Billing is money: only finance staff see which billing client this is.
+    const billing = caller.seesAll ? await billingLink(admin, id) : null;
+    return Response.json({ ...detail, billing });
   }
 
   let orgQuery = admin.from("organizations").select("id, name, owner_profile_id, created_at, client_type").order("name");
@@ -202,6 +204,21 @@ export async function GET(request: Request) {
       };
     }),
   });
+}
+
+/**
+ * Which billing client this company's invoices are made out to (what its
+ * Admin → Billing shows), plus the billing clients to choose from.
+ */
+async function billingLink(admin: ReturnType<typeof serviceClient>, orgId: string) {
+  const [{ data: link }, { data: clients }] = await Promise.all([
+    admin.from("organization_billing_clients").select("client_id").eq("organization_id", orgId).maybeSingle(),
+    admin.from("clients").select("id, name, active").order("name"),
+  ]);
+  return {
+    clientId: (link?.client_id as number | undefined) ?? null,
+    options: (clients ?? []).map((c) => ({ id: c.id as number, name: c.name as string, active: c.active !== false })),
+  };
 }
 
 async function orgDetail(admin: ReturnType<typeof serviceClient>, orgId: string) {
@@ -429,6 +446,32 @@ export async function POST(request: Request) {
     if (error) return Response.json({ error: error.message }, { status: 500 });
     if (!updated?.length) return Response.json({ error: "Not found" }, { status: 404 });
     return Response.json({ success: true, message: clientType === "aao" ? "Marked as an AAO client." : "Marked as an independent client." });
+  }
+
+  // set_billing_client: which billing client's invoices this company sees in
+  // its Admin → Billing. Finance staff only; null clears it.
+  if (action === "set_billing_client") {
+    if (!caller.seesAll) return Response.json({ error: "Only finance admins can change billing." }, { status: 403 });
+    const raw = (body as { billingClientId?: unknown } | null)?.billingClientId;
+    const billingClientId = raw === null ? null : typeof raw === "number" && Number.isInteger(raw) ? raw : undefined;
+    if (!orgId || billingClientId === undefined) {
+      return Response.json({ error: "orgId and billingClientId (a number, or null) are required" }, { status: 400 });
+    }
+    const admin = serviceClient();
+    const { data: org } = await admin.from("organizations").select("id").eq("id", orgId).maybeSingle();
+    if (!org) return Response.json({ error: "Not found" }, { status: 404 });
+    if (billingClientId === null) {
+      const { error } = await admin.from("organization_billing_clients").delete().eq("organization_id", orgId);
+      if (error) return Response.json({ error: error.message }, { status: 500 });
+      return Response.json({ success: true, message: "Billing disconnected — this client sees no invoices now." });
+    }
+    const { data: billed } = await admin.from("clients").select("id, name").eq("id", billingClientId).maybeSingle();
+    if (!billed) return Response.json({ error: "That billing client doesn't exist." }, { status: 400 });
+    const { error } = await admin
+      .from("organization_billing_clients")
+      .upsert({ organization_id: orgId, client_id: billingClientId, set_by: caller.userId, updated_at: new Date().toISOString() }, { onConflict: "organization_id" });
+    if (error) return Response.json({ error: error.message }, { status: 500 });
+    return Response.json({ success: true, message: `Now shows ${billed.name}'s invoices in this client's Billing.` });
   }
 
   if (!orgId || !vaId || (action !== "add_va" && action !== "remove_va")) {
