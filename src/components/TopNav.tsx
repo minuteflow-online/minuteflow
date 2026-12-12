@@ -36,7 +36,7 @@ const allNavItems: NavItem[] = [
 
 import { getTimezoneAbbr, displayRole } from "@/lib/utils";
 import type { UserRole } from "@/types/database";
-import { hasBroadAdminAccess, hasAdminPanelAccess } from "@/lib/financialAccess";
+import { hasBroadAdminAccess } from "@/lib/financialAccess";
 
 type TopNavProps = {
   user: {
@@ -494,20 +494,8 @@ export default function TopNav({ user }: TopNavProps) {
                 </Link>
               );
             })}
-            {/* Every client company on MinuteFlow (Founder/Accounting see all,
-                other admins the clients assigned to them). */}
-            {hasAdminPanelAccess(user) && (
-              <Link
-                href="/clients"
-                className={`whitespace-nowrap rounded-md px-1.5 py-1.5 text-[13px] font-medium transition-colors xl:px-3 xl:text-sm ${
-                  pathname.startsWith("/clients")
-                    ? "bg-terracotta-soft text-terracotta"
-                    : "text-bark hover:bg-parchment hover:text-espresso"
-                }`}
-              >
-                Clients
-              </Link>
-            )}
+            {/* No "Clients" tab (Toni, 2026-12-11): client companies live in
+                Admin → Clients & Billing → Client Accounts, the same list. */}
             {(hasBroadAdminAccess(user) || (user.admin_permissions?.length ?? 0) > 0) && (
               <Link
                 href="/admin"

@@ -98,7 +98,7 @@ export default async function ViewAsClientPage({ params }: { params: Promise<{ o
       .eq("admin_id", user.id)
       .eq("organization_id", orgId)
       .maybeSingle();
-    if (!assigned) redirect("/clients");
+    if (!assigned) redirect("/admin?tab=client_accounts");
   }
 
   const { data: org } = await admin
@@ -106,7 +106,7 @@ export default async function ViewAsClientPage({ params }: { params: Promise<{ o
     .select("id, name, client_type, created_at, owner_profile_id, track_messaging_time, quick_pick_message, quick_pick_planning")
     .eq("id", orgId)
     .maybeSingle();
-  if (!org) redirect("/clients");
+  if (!org) redirect("/admin?tab=client_accounts");
 
   const { data: tzRow } = await admin.from("organization_settings").select("timezone").limit(1).single();
   const timezone = (tzRow?.timezone as string) || "UTC";
@@ -250,10 +250,10 @@ export default async function ViewAsClientPage({ params }: { params: Promise<{ o
           </p>
         </div>
         <Link
-          href="/clients"
+          href="/admin?tab=client_accounts"
           className="shrink-0 px-3 py-1.5 rounded-lg border border-sand bg-white text-[11px] font-semibold text-walnut hover:border-terracotta hover:text-terracotta transition-colors"
         >
-          ← Back to Clients
+          ← Back to Client Accounts
         </Link>
       </div>
 
