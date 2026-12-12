@@ -2,7 +2,8 @@
 
 import React, { useCallback, useEffect, useState } from "react";
 import { formatWorkDays, shiftHoursFromProfile, workDaysFromProfile } from "@/lib/budget";
-import { getInitials, getAvatarColor } from "@/lib/utils";
+import { getInitials, getAvatarColor, formatTenure } from "@/lib/utils";
+import { AddVaForm, InviteVaModal } from "@/components/ClientTeamAddInvite";
 
 type OrgAdmin = { id: string; fullName: string; avatarUrl: string | null; orgRole: "owner" | "admin" };
 type AdminInvite = { id: string; email: string; created_at: string; expires_at: string };
@@ -20,6 +21,14 @@ type OrgVa = {
   shiftStart: string | null;
   shiftEnd: string | null;
   shiftHours: number | null;
+  username: string | null;
+  isActive: boolean;
+  accountCreatedAt: string | null;
+  employmentType: string | null;
+  /** This client brought them onto MinuteFlow (their invite or Add VA) — only then is the email shown. */
+  addedByYou: boolean;
+  email: string | null;
+  emailConfirmed: boolean;
 };
 type TeamData = {
   viewerId: string;
@@ -36,6 +45,10 @@ const BADGE = "shrink-0 text-[10px] font-semibold px-2 py-[2px] rounded-full bor
 function shortDate(iso: string | null): string {
   if (!iso) return "—";
   return new Date(iso).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" });
+}
+
+function longDate(iso: string | null): string {
+  return iso ? new Date(iso).toLocaleDateString("en-US", { month: "long", day: "numeric", year: "numeric" }) : "—";
 }
 
 function hhmm(t: string | null): string | null {
@@ -83,7 +96,6 @@ export default function ClientOrgTeamPanel() {
   // VA invites live here now (moved off the dashboard's Your Team card, which
   // is the read-only staff TeamSidebar). New-account invites aren't org
   // members yet, so they come from /api/organization-invites.
-  const [vaInviteEmail, setVaInviteEmail] = useState("");
   const [pendingVaInvites, setPendingVaInvites] = useState<{ id: string; email: string; expires_at: string }[]>([]);
   const loadVaInvites = useCallback(async () => {
     const res = await fetch("/api/organization-invites", { cache: "no-store" });
@@ -97,6 +109,7 @@ export default function ClientOrgTeamPanel() {
   }, [loadVaInvites]);
   const [expandedVa, setExpandedVa] = useState<string | null>(null);
   const [showVaInvite, setShowVaInvite] = useState(false);
+  const [showAddVa, setShowAddVa] = useState(false);
   // Which removal is waiting for a second click. An on-page confirm rather
   // than window.confirm(), which some browsers and embedded views silently
   // cancel — the button then looks dead.
@@ -262,49 +275,33 @@ export default function ClientOrgTeamPanel() {
             {data.vas.filter((v) => v.status === "active").length} VA{data.vas.filter((v) => v.status === "active").length === 1 ? "" : "s"} on your team
             {pendingCount > 0 && <span className="text-stone"> · {pendingCount} invite{pendingCount === 1 ? "" : "s"} pending</span>}
           </span>
-          <button
-            onClick={() => setShowVaInvite((v) => !v)}
-            className="rounded-lg border border-terracotta px-4 py-2 text-[13px] font-semibold text-terracotta transition-all hover:bg-terracotta/10"
-          >
-            {showVaInvite ? "Close" : "+ Invite VA"}
-          </button>
+          <div className="flex items-center gap-2">
+            <button
+              onClick={() => setShowVaInvite(true)}
+              className="rounded-lg border border-terracotta px-4 py-2 text-[13px] font-semibold text-terracotta transition-all hover:bg-terracotta/10"
+            >
+              + Invite VA
+            </button>
+            <button
+              onClick={() => setShowAddVa((v) => !v)}
+              className="rounded-lg bg-terracotta px-4 py-2 text-[13px] font-semibold text-white transition-all hover:bg-terracotta/90"
+            >
+              {showAddVa ? "Cancel" : "+ Add VA"}
+            </button>
+          </div>
         </div>
 
         {showVaInvite && (
-          <form
-            onSubmit={async (e) => {
-              e.preventDefault();
-              if (!vaInviteEmail.trim()) return;
-              const ok = await call("invite-va", "/api/organization-invites", "POST", { email: vaInviteEmail.trim() });
-              if (ok) {
-                setVaInviteEmail("");
-                await loadVaInvites();
-              }
+          <InviteVaModal
+            onClose={() => setShowVaInvite(false)}
+            onSent={() => {
+              void loadVaInvites();
+              void load();
             }}
-            className="rounded-xl border border-sand bg-white p-4 space-y-2"
-          >
-            <div className="flex items-center gap-2">
-              <input
-                type="email"
-                value={vaInviteEmail}
-                onChange={(e) => setVaInviteEmail(e.target.value)}
-                placeholder="VA's email address"
-                className="w-full rounded-lg border border-sand px-2 py-1.5 text-xs text-espresso outline-none bg-white"
-                autoFocus
-              />
-              <button
-                type="submit"
-                disabled={busy === "invite-va" || !vaInviteEmail.trim()}
-                className="shrink-0 px-3 py-1 rounded-lg bg-sage text-white text-[11px] font-semibold hover:bg-sage/90 transition-colors disabled:opacity-50"
-              >
-                Send invite
-              </button>
-            </div>
-            <p className="text-[11px] text-stone/80">
-              Someone already on MinuteFlow gets the invite on their dashboard; anyone else gets an email to create their account.
-            </p>
-          </form>
+          />
         )}
+
+        {showAddVa && <AddVaForm onAdded={() => void load()} />}
 
         <div className="rounded-xl border border-sand bg-white overflow-hidden">
           <div className="overflow-x-auto">
@@ -358,7 +355,13 @@ export default function ClientOrgTeamPanel() {
                           </div>
                         </td>
                         <td className="px-3 py-3 text-center">
-                          {active ? <StatusPill tone="active" label="Active" /> : <StatusPill tone="invited" label="Invited" />}
+                          {!active ? (
+                            <StatusPill tone="invited" label="Invited" />
+                          ) : va.addedByYou && !va.emailConfirmed ? (
+                            <StatusPill tone="invited" label="Not confirmed" />
+                          ) : (
+                            <StatusPill tone="active" label="Active" />
+                          )}
                         </td>
                         <td className="px-3 py-3" onClick={(e) => e.stopPropagation()}>
                           {active ? (
@@ -429,12 +432,42 @@ export default function ClientOrgTeamPanel() {
                       {open && (
                         <tr className="bg-parchment/10">
                           <td colSpan={8} className="px-6 py-4">
-                            <div className="grid grid-cols-3 gap-6 text-[12px]">
+                            <p className="mb-3 text-[10px] font-semibold text-walnut tracking-wide uppercase">Overview</p>
+                            <div className="grid grid-cols-1 gap-6 text-[12px] sm:grid-cols-3">
+                              {va.addedByYou && (
+                                <div>
+                                  <span className="text-[10px] font-semibold uppercase tracking-wider text-bark">Email</span>
+                                  <p className="mt-0.5 text-espresso font-medium break-all">{va.email || "—"}</p>
+                                  {!va.emailConfirmed && (
+                                    <div className="mt-1 flex items-center gap-2">
+                                      <span className="text-[11px] text-amber">Waiting for them to confirm</span>
+                                      <button
+                                        disabled={busy === `confirm-${va.id}`}
+                                        onClick={(e) => {
+                                          e.stopPropagation();
+                                          void call(`confirm-${va.id}`, "/api/client-admin/team/add-va", "PATCH", { vaId: va.id });
+                                        }}
+                                        className={SECONDARY_BTN}
+                                      >
+                                        Resend confirmation
+                                      </button>
+                                    </div>
+                                  )}
+                                </div>
+                              )}
+                              <Detail label="Username" value={va.username || "—"} />
                               <Detail label="Department" value={va.department || "—"} />
                               <Detail label="Position" value={va.position || "—"} />
                               <Detail label="Team Role" value={va.orgRole === "manager" ? "Manager" : "VA"} />
+                              <Detail label="Status" value={va.isActive ? "Active" : "Inactive"} />
+                              <Detail
+                                label="Employment Type"
+                                value={va.employmentType ? va.employmentType.replace(/_/g, " ").replace(/\b\w/g, (c) => c.toUpperCase()) : "—"}
+                              />
+                              <Detail label="Joined MinuteFlow" value={longDate(va.accountCreatedAt)} />
+                              <Detail label="On Your Team Since" value={longDate(va.joinedAt)} />
+                              <Detail label="On Your Team For" value={formatTenure(va.joinedAt ? va.joinedAt.slice(0, 10) : null)} />
                               <Detail label="Schedule" value={scheduleLine(va)} />
-                              <Detail label="On Team Since" value={shortDate(va.joinedAt)} />
                             </div>
                             <div className="mt-4 border-t border-parchment pt-3">
                               <VaNotes vaId={va.id} viewerId={data.viewerId} viewerIsOwner={data.viewerIsOwner} />
