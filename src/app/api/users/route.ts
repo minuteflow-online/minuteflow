@@ -3,6 +3,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { sendResendEmail } from "@/lib/sendEmail";
 import { createClient as createServerClient } from "@/lib/supabase/server";
 import { hasAdminPanelAccess, hasFinancialAccess, canGrantRoles, isFounder } from "@/lib/financialAccess";
+import { parsePayRate, savePayRate } from "@/lib/profilePayRate";
 
 export const dynamic = "force-dynamic";
 
@@ -122,11 +123,14 @@ export async function POST(request: Request) {
         department: department || null,
         position: position || null,
         role: role || "va",
-        pay_rate: pay_rate || 0,
         pay_rate_type: pay_rate_type || "hourly",
         visible_for_collaboration: false,
       })
       .eq("id", newUser.user.id);
+
+    // The amount goes to the private pay table, never to profiles.
+    const payError = await savePayRate(adminClient, newUser.user.id, parsePayRate(pay_rate) ?? 0);
+    if (payError) console.error("users POST: pay rate not saved", payError);
 
     // Seed the pay rate history with the initial rate as the open entry
     await adminClient.from("pay_rate_history").insert({
@@ -341,7 +345,6 @@ export async function PATCH(request: Request) {
     "role",
     "department",
     "position",
-    "pay_rate",
     "pay_rate_type",
     "pay_currency",
     "is_active",
@@ -381,6 +384,19 @@ export async function PATCH(request: Request) {
 
   if ("pay_currency" in profileUpdates && !["USD", "PHP"].includes(String(profileUpdates.pay_currency))) {
     return Response.json({ error: "pay_currency must be USD or PHP" }, { status: 400 });
+  }
+
+  // The pay amount lives in the private pay table (non-finance callers had it
+  // stripped above).
+  if ("pay_rate" in updates) {
+    const amount = parsePayRate(updates.pay_rate);
+    if (amount === undefined) {
+      return Response.json({ error: "pay_rate must be a number of 0 or more" }, { status: 400 });
+    }
+    const payError = await savePayRate(adminClient, user_id, amount);
+    if (payError) {
+      return Response.json({ error: payError }, { status: 400 });
+    }
   }
 
   if (Object.keys(profileUpdates).length > 0) {

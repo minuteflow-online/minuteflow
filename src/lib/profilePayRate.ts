@@ -2,9 +2,8 @@
 // not on profiles, which every staff member can read. Its database rules let a
 // person read only their own row, and finance (has_financial_access: founder,
 // CEO, Accounting specialist) read everyone's. Nobody writes it from the
-// browser: pay is still edited on profiles.pay_rate, and a database trigger
-// copies each change here (Stage 1). Server code using the service role reads
-// it directly.
+// browser: server routes save it here with the service role (savePayRate).
+// profiles.pay_rate is retired — nothing reads or writes it any more.
 //
 // Pay type (hourly/daily/monthly/per_task) and currency stay on profiles —
 // they aren't sensitive on their own, and much of the app keys off them.
@@ -38,4 +37,23 @@ export async function withPayRates<T extends { id: string }>(sb: SupabaseClient,
   if (rows.length === 0) return rows;
   const rates = await loadPayRates(sb);
   return rows.map((r) => ({ ...r, pay_rate: rates.get(r.id) ?? null }));
+}
+
+/**
+ * Save a person's pay amount. Server only: pass the service-role client — the
+ * table grants the browser read access and nothing else. null clears it.
+ * Returns an error message, or null when it saved.
+ */
+export async function savePayRate(admin: SupabaseClient, profileId: string, amount: number | null): Promise<string | null> {
+  const { error } = await admin
+    .from(TABLE)
+    .upsert({ profile_id: profileId, pay_rate: amount, updated_at: new Date().toISOString() }, { onConflict: "profile_id" });
+  return error ? error.message : null;
+}
+
+/** A pay amount from a request body: 0 or more, or null to clear. undefined when it isn't a valid amount. */
+export function parsePayRate(value: unknown): number | null | undefined {
+  if (value === null || value === "") return null;
+  const n = typeof value === "number" ? value : typeof value === "string" ? Number(value.trim()) : NaN;
+  return Number.isFinite(n) && n >= 0 ? n : undefined;
 }
