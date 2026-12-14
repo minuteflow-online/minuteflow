@@ -16,14 +16,14 @@ export default function ClientSubNav({
 
   return (
     <div className="mb-6 flex justify-center">
-      <nav className="inline-flex items-center gap-1 rounded-lg border border-sand bg-parchment/40 p-1">
+      <nav className="inline-flex max-w-full items-center gap-1 overflow-x-auto rounded-lg border border-sand bg-parchment/40 p-1 [scrollbar-width:none]">
         {tabs.map((tab) => {
           const isActive = tab.exact ? pathname === tab.href : pathname.startsWith(tab.href);
           return (
             <Link
               key={tab.href}
               href={tab.href}
-              className={`rounded-md px-4 py-1.5 text-sm font-semibold transition-colors ${
+              className={`shrink-0 whitespace-nowrap rounded-md px-3 py-1.5 text-sm font-semibold transition-colors md:px-4 ${
                 isActive ? "bg-white text-espresso shadow-sm" : "text-stone hover:text-espresso"
               }`}
             >

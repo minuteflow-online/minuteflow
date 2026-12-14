@@ -4690,7 +4690,7 @@ export default function DashboardPage() {
 
       {/* ─── Message Notifications ─── */}
       {messages.length > 0 && (
-        <div className="fixed bottom-6 right-6 z-50 flex flex-col gap-3 max-w-sm">
+        <div className="fixed bottom-3 left-3 right-3 z-50 flex max-h-[45dvh] flex-col gap-3 overflow-y-auto md:bottom-6 md:left-auto md:right-6 md:max-h-none md:max-w-sm md:overflow-visible">
           {messages.map((msg) => (
             <div
               key={msg.id}
