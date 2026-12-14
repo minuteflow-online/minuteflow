@@ -7,6 +7,7 @@ import { signOut } from "@/app/actions/auth";
 import NotificationBell from "@/components/NotificationBell";
 import AvatarUpload from "@/components/AvatarUpload";
 import ReportIssueModal, { BugIcon } from "@/components/ReportIssueModal";
+import MobileNavMenu from "@/components/MobileNavMenu";
 import { getTimezoneAbbr } from "@/lib/utils";
 
 /*
@@ -24,6 +25,10 @@ const NAV_ITEMS: { label: string; href: string; exact?: boolean }[] = [
   { label: "Portal", href: "/client/portal" },
   { label: "Admin", href: "/client/admin" },
 ];
+
+function isNavActive(item: { href: string; exact?: boolean }, pathname: string): boolean {
+  return item.exact ? pathname === item.href : pathname.startsWith(item.href);
+}
 
 /** Same clock as TopNav's, using the timezone the client's routes report. */
 function Clock() {
@@ -98,7 +103,7 @@ export default function ClientTopNav({
   return (
     <>
       <header className="sticky top-0 z-50 border-b border-sand bg-white">
-        <div className="mx-auto flex h-14 max-w-7xl items-center justify-between px-6">
+        <div className="mx-auto flex h-14 max-w-7xl items-center justify-between gap-3 px-4 md:px-6">
           {/* Left: Brand, with the clock tucked underneath it */}
           <div className="flex flex-col items-start gap-0.5">
             <Link href="/client" className="flex items-center gap-1">
@@ -111,9 +116,9 @@ export default function ClientTopNav({
           </div>
 
           {/* Center: Tab navigation */}
-          <nav className="flex items-center gap-1">
+          <nav className="hidden items-center gap-1 md:flex">
             {NAV_ITEMS.map((item) => {
-              const isActive = item.exact ? pathname === item.href : pathname.startsWith(item.href);
+              const isActive = isNavActive(item, pathname);
               return (
                 <Link
                   key={item.href}
@@ -129,12 +134,12 @@ export default function ClientTopNav({
           </nav>
 
           {/* Right: Report button, user chip (dropdown: log out), bell */}
-          <div className="flex items-center gap-3">
+          <div className="flex items-center gap-2 md:gap-3">
             <button
               type="button"
               onClick={() => setShowReportModal(true)}
               title="Report a bug or request a feature"
-              className="flex cursor-pointer items-center gap-1.5 rounded-full border border-terracotta/30 bg-terracotta-soft px-3 py-1.5 text-[11px] font-semibold text-terracotta transition-colors hover:bg-terracotta hover:text-white"
+              className="hidden cursor-pointer items-center md:flex gap-1.5 rounded-full border border-terracotta/30 bg-terracotta-soft px-3 py-1.5 text-[11px] font-semibold text-terracotta transition-colors hover:bg-terracotta hover:text-white"
             >
               <BugIcon className="h-3.5 w-3.5 shrink-0" />
               <span className="hidden sm:inline">Report Bug / Idea</span>
@@ -173,6 +178,11 @@ export default function ClientTopNav({
             </div>
 
             <NotificationBell />
+
+            <MobileNavMenu
+              items={NAV_ITEMS.map((item) => ({ label: item.label, href: item.href, active: isNavActive(item, pathname) }))}
+              onReport={() => setShowReportModal(true)}
+            />
           </div>
         </div>
       </header>

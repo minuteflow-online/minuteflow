@@ -18,6 +18,7 @@ import ClientTaskBankPanel from "@/components/ClientTaskBankPanel";
 import ClientTeamPerformance from "@/components/ClientTeamPerformance";
 import ClientBillingPanel from "@/components/ClientBillingPanel";
 import { getTimezoneAbbr } from "@/lib/utils";
+import { PhoneDrawerBackdrop, PhoneMenuButton, phoneDrawerClass } from "@/components/PhoneSideMenu";
 
 /*
  * The client's Admin page, in the same shell as the real Admin panel
@@ -200,6 +201,8 @@ function ClientAdminFromUrl() {
 function ClientAdminPanel({ initialTab }: { initialTab: ClientAdminTab }) {
   const [activeTab, setActiveTab] = useState<ClientAdminTab>(initialTab);
   const [section, setSection] = useState<Section>(SECTION_OF[initialTab]);
+  // Phones: the side menu is a drawer (PhoneSideMenu); picking a tab closes it.
+  const [menuOpen, setMenuOpen] = useState(false);
   const [expanded, setExpanded] = useState<Set<string>>(new Set(["activity", "work", "billing", "team"]));
   const [refreshKey, setRefreshKey] = useState(0);
   const [timezone, setTimezone] = useState("UTC");
@@ -231,6 +234,7 @@ function ClientAdminPanel({ initialTab }: { initialTab: ClientAdminTab }) {
   const openTab = (tab: ClientAdminTab) => {
     setActiveTab(tab);
     setSection(SECTION_OF[tab]);
+    setMenuOpen(false);
   };
 
   const switchSection = (next: Section) => {
@@ -258,7 +262,8 @@ function ClientAdminPanel({ initialTab }: { initialTab: ClientAdminTab }) {
   return (
     <div className="flex min-h-[calc(100vh-57px)]">
       {/* ── Left Sidebar (same as the real Admin panel) ── */}
-      <aside className="w-[220px] shrink-0 bg-[#3d2b1f] flex flex-col">
+      <PhoneDrawerBackdrop open={menuOpen} onClose={() => setMenuOpen(false)} />
+      <aside className={`w-[220px] shrink-0 bg-[#3d2b1f] flex-col ${phoneDrawerClass(menuOpen)}`}>
         <div className="px-4 py-4 border-b border-white/10">
           <h2 className="text-sm font-bold text-white tracking-wide">Admin Panel</h2>
           <p className="mt-0.5 text-[10px] text-white/50">{clock}</p>
@@ -332,7 +337,8 @@ function ClientAdminPanel({ initialTab }: { initialTab: ClientAdminTab }) {
 
       {/* ── Main Content Area ── */}
       <div className="flex-1 min-w-0 bg-cream">
-        <div className="mx-auto max-w-6xl px-6 py-6">
+        <div className="mx-auto max-w-6xl px-4 py-4 md:px-6 md:py-6">
+          <PhoneMenuButton label={TABS[activeTab].label} onClick={() => setMenuOpen(true)} />
           <div className="mb-6 flex items-center justify-between">
             <div>
               <h1 className="font-serif text-2xl font-bold text-espresso">{TABS[activeTab].label}</h1>
