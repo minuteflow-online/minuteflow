@@ -1404,16 +1404,32 @@ export default function FinancialSummaryTab({ timezone = "UTC" }: { timezone?: s
 
     setSavingBudgetCell(true);
     setBudgetEditError(null);
-    const { data, error } = await supabase.from("profiles").update(updates).eq("id", userId).select("id");
-    setSavingBudgetCell(false);
+    if (salaried) {
+      // The salary is a pay amount: it lives in the private pay table, which
+      // only the server writes (finance-checked in /api/users).
+      const res = await fetch("/api/users", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ user_id: userId, pay_rate: value }),
+      }).catch(() => null);
+      setSavingBudgetCell(false);
+      if (!res?.ok) {
+        const msg = res ? ((await res.json().catch(() => null)) as { error?: string } | null)?.error : null;
+        setBudgetEditError(`Couldn't save: ${msg ?? "network error"}`);
+        return;
+      }
+    } else {
+      const { data, error } = await supabase.from("profiles").update(updates).eq("id", userId).select("id");
+      setSavingBudgetCell(false);
 
-    if (error) {
-      setBudgetEditError(`Couldn't save: ${error.message}`);
-      return;
-    }
-    if (!data || data.length === 0) {
-      setBudgetEditError("Save didn't apply — you may not have permission to edit this profile.");
-      return;
+      if (error) {
+        setBudgetEditError(`Couldn't save: ${error.message}`);
+        return;
+      }
+      if (!data || data.length === 0) {
+        setBudgetEditError("Save didn't apply — you may not have permission to edit this profile.");
+        return;
+      }
     }
 
     setProfiles((prev) => prev.map((p) => (p.id === userId ? { ...p, ...updates } as ProfileRow : p)));

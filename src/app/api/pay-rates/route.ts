@@ -1,5 +1,6 @@
 import { createClient } from "@supabase/supabase-js";
 import { requireFinancialAccess as verifyAdmin } from "@/lib/financialAccessServer";
+import { savePayRate } from "@/lib/profilePayRate";
 
 export const dynamic = "force-dynamic";
 
@@ -39,7 +40,7 @@ export async function GET(request: Request) {
  * POST { user_id, rate_amount, rate_type, effective_date }
  * Adds a new rate: closes the currently-open history row
  * (end_date = effective_date - 1 day), inserts the new row,
- * and syncs profiles.pay_rate / pay_rate_type.
+ * and syncs the current rate (amount: profile_pay_rates, type: profiles).
  */
 export async function POST(request: Request) {
   const authResult = await verifyAdmin();
@@ -110,10 +111,14 @@ export async function POST(request: Request) {
     return Response.json({ error: insertError.message }, { status: 400 });
   }
 
-  // Sync the current-rate cache on profiles
+  // Sync the current rate: the amount to the private pay table, the type to profiles.
+  const payError = await savePayRate(supabase, user_id, amount);
+  if (payError) {
+    return Response.json({ error: payError }, { status: 400 });
+  }
   const { error: profileError } = await supabase
     .from("profiles")
-    .update({ pay_rate: amount, pay_rate_type: rate_type })
+    .update({ pay_rate_type: rate_type })
     .eq("id", user_id);
   if (profileError) {
     return Response.json({ error: profileError.message }, { status: 400 });
