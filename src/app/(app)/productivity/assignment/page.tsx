@@ -2247,11 +2247,11 @@ export default function TaskListPage() {
             <div className="flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-center sm:justify-end">
               {/* Fixed-rate-only VAs see only the fixed-pay box — no tab bar. */}
               {!isPerTaskVa && (
-              <div className="inline-flex rounded-lg border border-sand bg-parchment/40 p-1 text-xs font-semibold">
+              <div className="inline-flex max-w-full overflow-x-auto rounded-lg border border-sand bg-parchment/40 p-1 text-xs font-semibold [scrollbar-width:none]">
                 <button
                   type="button"
                   onClick={() => { setActiveView("my_tasks"); if (canShowHourlyPool) void fetchHourlyPool(); }}
-                  className={`rounded-md px-3 py-1.5 transition-colors ${activeView === "my_tasks" ? "bg-white text-espresso shadow-sm" : "text-stone hover:text-espresso"}`}
+                  className={`shrink-0 whitespace-nowrap rounded-md px-3 py-1.5 transition-colors ${activeView === "my_tasks" ? "bg-white text-espresso shadow-sm" : "text-stone hover:text-espresso"}`}
                 >
                   Time-based Task
                 </button>
@@ -2259,7 +2259,7 @@ export default function TaskListPage() {
                   <button
                     type="button"
                     onClick={() => setActiveView("available_tasks")}
-                    className={`rounded-md px-3 py-1.5 transition-colors ${activeView === "available_tasks" ? "bg-white text-espresso shadow-sm" : "text-stone hover:text-espresso"}`}
+                    className={`shrink-0 whitespace-nowrap rounded-md px-3 py-1.5 transition-colors ${activeView === "available_tasks" ? "bg-white text-espresso shadow-sm" : "text-stone hover:text-espresso"}`}
                   >
                     Output Based Tasks
                   </button>
@@ -2268,7 +2268,7 @@ export default function TaskListPage() {
                   <button
                     type="button"
                     onClick={() => { setActiveView("recurring"); void fetchRecurringTemplates(); }}
-                    className={`rounded-md px-3 py-1.5 transition-colors ${activeView === "recurring" ? "bg-white text-espresso shadow-sm" : "text-stone hover:text-espresso"}`}
+                    className={`shrink-0 whitespace-nowrap rounded-md px-3 py-1.5 transition-colors ${activeView === "recurring" ? "bg-white text-espresso shadow-sm" : "text-stone hover:text-espresso"}`}
                   >
                     Recurring
                   </button>
@@ -2277,7 +2277,7 @@ export default function TaskListPage() {
                 <button
                   type="button"
                   onClick={() => { setActiveView("objective"); void fetchTasks(); }}
-                  className={`rounded-md px-3 py-1.5 transition-colors ${activeView === "objective" ? "bg-white text-espresso shadow-sm" : "text-stone hover:text-espresso"}`}
+                  className={`shrink-0 whitespace-nowrap rounded-md px-3 py-1.5 transition-colors ${activeView === "objective" ? "bg-white text-espresso shadow-sm" : "text-stone hover:text-espresso"}`}
                 >
                   Objective
                 </button>
@@ -2286,7 +2286,7 @@ export default function TaskListPage() {
                   <button
                     type="button"
                     onClick={() => setActiveView("team")}
-                    className={`rounded-md px-3 py-1.5 transition-colors ${activeView === "team" ? "bg-white text-espresso shadow-sm" : "text-stone hover:text-espresso"}`}
+                    className={`shrink-0 whitespace-nowrap rounded-md px-3 py-1.5 transition-colors ${activeView === "team" ? "bg-white text-espresso shadow-sm" : "text-stone hover:text-espresso"}`}
                   >
                     Team
                   </button>
