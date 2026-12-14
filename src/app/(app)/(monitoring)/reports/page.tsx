@@ -1699,7 +1699,7 @@ export default function ReportsPage() {
         <>
           {/* Summary — Overview now carries entries + status, so this is two
               columns rather than three, weighted toward Overview. */}
-          <div className="mb-6 grid gap-4 grid-cols-[3fr_2fr]">
+          <div className="mb-6 grid gap-4 md:grid-cols-[3fr_2fr]">
             {/* Overview — times, entry counts, and status in one card */}
             <div className="rounded-xl border border-sand bg-white px-5 py-4">
               <div className="text-[10px] font-semibold uppercase tracking-wider text-bark mb-3">Overview</div>

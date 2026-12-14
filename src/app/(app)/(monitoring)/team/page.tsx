@@ -995,7 +995,7 @@ export default function TeamPage() {
       )}
 
       {/* Stats Row */}
-      <div className={`mb-6 grid gap-4 ${isAdmin ? "grid-cols-5" : "grid-cols-4"}`}>
+      <div className={`mb-6 grid grid-cols-2 gap-4 ${isAdmin ? "lg:grid-cols-5" : "lg:grid-cols-4"}`}>
         <StatCard value={activeCount} label="Active Now" color="green" />
         <StatCard value={totalTasks} label={`Tasks ${isToday ? "Today" : ""}`} color="terra" />
         <StatCard
