@@ -45,13 +45,13 @@ export default function ActiveTaskBar({
     .join(" \u00B7 ");
 
   return (
-    <div className="bg-white border border-[#b5ceb8] border-l-[3px] border-l-sage rounded-[10px] py-3.5 px-5 mb-6 flex items-center justify-between gap-3">
-      <div className="flex items-center gap-3.5">
-        <span className="inline-flex items-center gap-1.5 text-[9px] font-bold uppercase tracking-[1.2px] text-sage bg-sage-soft py-[3px] px-2.5 rounded">
+    <div className="bg-white border border-[#b5ceb8] border-l-[3px] border-l-sage rounded-[10px] py-3.5 px-4 mb-6 flex flex-wrap items-center justify-between gap-3 md:flex-nowrap md:px-5">
+      <div className="flex min-w-0 basis-full items-center gap-3.5 md:basis-auto">
+        <span className="inline-flex shrink-0 items-center gap-1.5 text-[9px] font-bold uppercase tracking-[1.2px] text-sage bg-sage-soft py-[3px] px-2.5 rounded">
           <span className="w-2 h-2 rounded-full bg-amber animate-pulse" />
           Active
         </span>
-        <div>
+        <div className="min-w-0">
           <div className="text-[15px] font-semibold text-espresso">
             {task.task_name}
           </div>
@@ -65,7 +65,7 @@ export default function ActiveTaskBar({
         {formatTimer(elapsedSeconds)}
       </div>
 
-      <div className="flex gap-2">
+      <div className="flex flex-wrap justify-end gap-2">
         <button
           onClick={onNotes}
           className="inline-flex items-center gap-1.5 py-1.5 px-3.5 rounded-lg bg-parchment text-walnut border border-sand text-xs font-semibold cursor-pointer transition-all hover:bg-sand hover:text-espresso"

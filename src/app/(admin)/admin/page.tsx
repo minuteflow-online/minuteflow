@@ -2017,7 +2017,7 @@ function OverviewTab({
   return (
     <>
       {/* Stats */}
-      <div className="mb-6 grid grid-cols-5 gap-4">
+      <div className="mb-6 grid grid-cols-2 gap-4 lg:grid-cols-5">
         <StatCard value={stats.activeCount} label="Active Now" sub={`of ${profiles.filter(p => p.is_active !== false).length} team members`} color="sage" />
         <StatCard value={formatDuration(stats.todayHoursMs)} label="Total Hours Today" sub="across all VAs" color="terracotta" />
         <StatCard value={stats.todayScreenshots} label="Screenshots Today" sub={profiles.filter(p => p.is_active !== false).length > 0 ? `${Math.round(stats.todayScreenshots / profiles.filter(p => p.is_active !== false).length)} avg per person` : ""} color="slate-blue" />
@@ -13153,7 +13153,7 @@ function InvoicesTab({ profiles, orgTimezone }: { profiles: Profile[]; orgTimezo
   return (
     <>
       {/* Summary Stats */}
-      <div className="mb-6 grid grid-cols-5 gap-4">
+      <div className="mb-6 grid grid-cols-2 gap-4 lg:grid-cols-5">
         <StatCard value={formatCurrency(summaryStats.draftTotal)} label="Draft Total" sub={`${periodFilteredInvoices.filter((i) => i.status === "draft").length} drafts`} color="slate-blue" />
         <StatCard value={formatCurrency(summaryStats.totalInvoiced)} label="Total Invoiced" sub="active invoices only" color="terracotta" />
         <StatCard value={formatCurrency(summaryStats.outstanding)} label="Outstanding" sub="unpaid sent invoices" color="slate-blue" />
