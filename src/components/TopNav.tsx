@@ -10,6 +10,8 @@ import NotificationBell from "@/components/NotificationBell";
 import WorkContextSwitcher from "@/components/WorkContextSwitcher";
 import AvatarUpload from "@/components/AvatarUpload";
 import ReportIssueModal, { BugIcon } from "@/components/ReportIssueModal";
+import MobileNavMenu, { type MobileNavItem } from "@/components/MobileNavMenu";
+import { useIsPhone } from "@/lib/useIsPhone";
 
 const CLIENT_MEMO_WORD_LIMIT = 15;
 
@@ -196,6 +198,14 @@ export default function TopNav({ user }: TopNavProps) {
   // to be role-gated here (Team) moved under Monitoring's own sub-nav, which
   // does its own role check (see (monitoring)/layout.tsx).
   const navItems = allNavItems;
+  const showAdminLink = hasBroadAdminAccess(user) || (user.admin_permissions?.length ?? 0) > 0;
+  // Phones get the links in a menu (MobileNavMenu); the switcher moves in there
+  // too, and must exist only once since it keeps its own state.
+  const isPhone = useIsPhone();
+  const mobileItems: MobileNavItem[] = [
+    ...navItems.map((item) => ({ label: item.label, href: item.href, active: pathname.startsWith(item.href) })),
+    ...(showAdminLink ? [{ label: "Admin", href: "/admin", active: pathname.startsWith("/admin") }] : []),
+  ];
 
   const handleLogoutClick = useCallback(async () => {
     // Check if user has an active task by reading their session from Supabase
@@ -477,7 +487,7 @@ export default function TopNav({ user }: TopNavProps) {
           </div>
 
           {/* Center: Tab navigation */}
-          <nav className="flex items-center gap-1">
+          <nav className="hidden items-center gap-1 md:flex">
             {navItems.map((item) => {
               const isActive = pathname.startsWith(item.href);
               return (
@@ -496,7 +506,7 @@ export default function TopNav({ user }: TopNavProps) {
             })}
             {/* No "Clients" tab (Toni, 2026-12-11): client companies live in
                 Admin → Clients & Billing → Client Accounts, the same list. */}
-            {(hasBroadAdminAccess(user) || (user.admin_permissions?.length ?? 0) > 0) && (
+            {showAdminLink && (
               <Link
                 href="/admin"
                 className={`whitespace-nowrap rounded-md px-1.5 py-1.5 text-[13px] font-medium transition-colors xl:px-3 xl:text-sm ${
@@ -513,12 +523,12 @@ export default function TopNav({ user }: TopNavProps) {
           {/* Right: Report button, user chip (dropdown: upload photo, log out) */}
           <div className="flex items-center gap-2 xl:gap-3">
             {/* Client switcher — only shows for someone in more than one place. */}
-            {user.role !== "client" && <WorkContextSwitcher />}
+            {user.role !== "client" && !isPhone && <WorkContextSwitcher />}
             <button
               type="button"
               onClick={() => setShowReportModal(true)}
               title="Report a bug or request a feature"
-              className="flex cursor-pointer items-center gap-1.5 rounded-full border border-terracotta/30 bg-terracotta-soft px-3 py-1.5 text-[11px] font-semibold text-terracotta transition-colors hover:bg-terracotta hover:text-white"
+              className="hidden cursor-pointer items-center md:flex gap-1.5 rounded-full border border-terracotta/30 bg-terracotta-soft px-3 py-1.5 text-[11px] font-semibold text-terracotta transition-colors hover:bg-terracotta hover:text-white"
             >
               <BugIcon className="h-3.5 w-3.5 shrink-0" />
               {/* Icon only below xl — with six admin tabs the label pushed the
@@ -572,6 +582,10 @@ export default function TopNav({ user }: TopNavProps) {
             </div>
 
             <NotificationBell />
+
+            <MobileNavMenu items={mobileItems} onReport={() => setShowReportModal(true)}>
+              {user.role !== "client" && isPhone ? <WorkContextSwitcher /> : null}
+            </MobileNavMenu>
           </div>
         </div>
       </header>

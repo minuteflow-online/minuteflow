@@ -72,6 +72,7 @@ import TeamProfilePanel, { ShiftBudgetSection } from "@/components/TeamProfilePa
 import { formatPayMoney, rateTypeLabel } from "@/lib/payroll";
 import VAPerformanceMetrics from "@/components/VAPerformanceMetrics";
 import { useFilterPrefs } from "@/components/table/useFilterPrefs";
+import { PhoneDrawerBackdrop, PhoneMenuButton, phoneDrawerClass } from "@/components/PhoneSideMenu";
 import { useUrlTab } from "@/hooks/useUrlTab";
 import { ADMIN_PERMISSION_BUNDLES, type AdminPermissionBundle } from "@/lib/adminPermissions";
 import { applyCorrection } from "@/lib/applyCorrection";
@@ -551,6 +552,12 @@ export default function AdminPage() {
   // Active tab + sidebar section (admin | team) — synced to the URL so a
   // refresh (or a bookmarked/shared link) lands back on the same tab.
   const [activeTab, setActiveTab] = useUrlTab<AdminTab>("tab", "overview");
+  // Phones: the side menu is a drawer (PhoneSideMenu); picking a tab closes it.
+  const [menuOpen, setMenuOpen] = useState(false);
+  const pickTab = (tab: AdminTab) => {
+    setActiveTab(tab);
+    setMenuOpen(false);
+  };
   const [expandedGroups, setExpandedGroups] = useState<Set<string>>(new Set());
   const [sidebarSection, setSidebarSection] = useState<"admin" | "team">("admin");
 
@@ -1526,7 +1533,8 @@ export default function AdminPage() {
   return (
     <div className="flex h-[calc(100vh-56px)]">
       {/* ── Left Sidebar ──────────────────────────────────── */}
-      <aside className="w-[220px] shrink-0 bg-[#3d2b1f] flex flex-col">
+      <PhoneDrawerBackdrop open={menuOpen} onClose={() => setMenuOpen(false)} />
+      <aside className={`w-[220px] shrink-0 bg-[#3d2b1f] flex-col ${phoneDrawerClass(menuOpen)}`}>
         <div className="px-4 py-4 border-b border-white/10">
           <h2 className="text-sm font-bold text-white tracking-wide">Admin Panel</h2>
           <p className="mt-0.5 text-[10px] text-white/50">{clock}</p>
@@ -1563,7 +1571,7 @@ export default function AdminPage() {
                 return (
                   <button
                     key={tab.id}
-                    onClick={() => setActiveTab(tab.id)}
+                    onClick={() => pickTab(tab.id)}
                     className={`w-full flex items-center gap-2.5 rounded-lg px-3 py-2.5 text-left text-[13px] font-medium transition-all cursor-pointer ${
                       isActive
                         ? "bg-terracotta text-white"
@@ -1634,7 +1642,7 @@ export default function AdminPage() {
                       return (
                         <button
                           key={tab.id}
-                          onClick={() => setActiveTab(tab.id)}
+                          onClick={() => pickTab(tab.id)}
                           className={`w-full flex items-center gap-2.5 rounded-lg px-3 py-2 pl-4 text-left text-[13px] font-medium transition-all cursor-pointer ${
                             isActive
                               ? "bg-terracotta text-white"
@@ -1671,8 +1679,12 @@ export default function AdminPage() {
       </aside>
 
       {/* ── Main Content Area ─────────────────────────────── */}
-      <main className="flex-1 overflow-y-auto bg-cream">
-        <div className="mx-auto max-w-6xl px-6 py-6">
+      <main className="min-w-0 flex-1 overflow-y-auto bg-cream">
+        <div className="mx-auto max-w-6xl px-4 py-4 md:px-6 md:py-6">
+          <PhoneMenuButton
+            label={SIDEBAR_TABS.find((t) => t.id === activeTab)?.label || "Admin Dashboard"}
+            onClick={() => setMenuOpen(true)}
+          />
           {/* Header */}
           <div className="mb-6 flex items-center justify-between">
             <div>

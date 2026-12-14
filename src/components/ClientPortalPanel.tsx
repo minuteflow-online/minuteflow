@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { createClient } from "@/lib/supabase/client";
 import AvatarUpload from "@/components/AvatarUpload";
+import { PhoneDrawerBackdrop, PhoneMenuButton, phoneDrawerClass } from "@/components/PhoneSideMenu";
 
 // The client's Portal, in the same shell as the staff Portal
 // (src/app/(app)/portal/page.tsx): left sidebar of tabs, page title +
@@ -63,6 +64,12 @@ export default function ClientPortalPanel() {
   const supabase = createClient();
   const [loading, setLoading] = useState(true);
   const [activeTab, setActiveTab] = useState<ClientPortalTab>("profile");
+  // Phones: the side menu is a drawer (PhoneSideMenu); picking a tab closes it.
+  const [menuOpen, setMenuOpen] = useState(false);
+  const pickTab = (t: ClientPortalTab) => {
+    setActiveTab(t);
+    setMenuOpen(false);
+  };
 
   const [profileId, setProfileId] = useState<string | null>(null);
   const [fullName, setFullName] = useState("");
@@ -126,7 +133,8 @@ export default function ClientPortalPanel() {
   return (
     <div className="flex min-h-[calc(100vh-56px)]">
       {/* ─── Left Sidebar ───────────────────────────────────── */}
-      <aside className="w-56 shrink-0 border-r border-sand bg-parchment">
+      <PhoneDrawerBackdrop open={menuOpen} onClose={() => setMenuOpen(false)} />
+      <aside className={`w-56 shrink-0 flex-col border-r border-sand bg-parchment ${phoneDrawerClass(menuOpen)}`}>
         <div className="sticky top-14 pt-4 pb-6">
           <div className="px-4 pb-3 border-b border-sand mb-3">
             <p className="text-[11px] font-bold text-stone tracking-widest uppercase">Portal</p>
@@ -138,7 +146,7 @@ export default function ClientPortalPanel() {
               return (
                 <button
                   key={t.id}
-                  onClick={() => setActiveTab(t.id)}
+                  onClick={() => pickTab(t.id)}
                   className={`w-full flex items-center gap-2.5 px-3 py-2 rounded-lg text-[13px] font-medium transition-colors cursor-pointer ${
                     isActive ? "bg-terracotta text-white" : "text-walnut hover:bg-sand hover:text-espresso"
                   }`}
@@ -153,7 +161,8 @@ export default function ClientPortalPanel() {
       </aside>
 
       {/* ─── Main Content ───────────────────────────────────── */}
-      <main className="flex-1 min-w-0 p-8">
+      <main className="flex-1 min-w-0 p-4 md:p-8">
+        <PhoneMenuButton label={tab.label} onClick={() => setMenuOpen(true)} />
         <div className="mb-6">
           <h1 className="text-xl font-bold text-espresso">{tab.label}</h1>
           <p className="text-sm text-stone mt-0.5">{tab.subtitle}</p>
