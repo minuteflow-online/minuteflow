@@ -40,7 +40,9 @@ export async function POST(_request: Request, { params }: RouteContext) {
   // isAdminOrManager elsewhere, scoped to IT so a future non-working manager
   // role wouldn't accidentally inherit task-claiming rights.
   const canGrab = profile && (profile.role === "va" || profile.role === "admin" || (profile.role === "manager" && profile.department === "IT"));
-  if (!canGrab) {
+  // Staff of any other role can still claim from a client team they've joined
+  // and are working for now — checked below, once the task's org is known.
+  if (!profile || profile.role === "client") {
     return Response.json({ error: "Forbidden" }, { status: 403 });
   }
 
@@ -75,6 +77,7 @@ export async function POST(_request: Request, { params }: RouteContext) {
   if (taskOrg ? !scope.orgIds.includes(taskOrg) : scope.clientOnly) {
     return Response.json({ error: "Task not found" }, { status: 404 });
   }
+  if (!canGrab && !taskOrg) return Response.json({ error: "Forbidden" }, { status: 403 });
   if ((typedTask.assigned_task_assignees ?? []).length > 0) {
     return Response.json({ error: "Task already claimed" }, { status: 409 });
   }

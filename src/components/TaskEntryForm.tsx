@@ -168,7 +168,7 @@ export default function TaskEntryForm({ onStartTask, hasActiveTask = false, role
   // ─── Fetch cascading data ───
   const fetchFormOptions = useCallback(async () => {
     try {
-      const res = await fetch("/api/task-form-options");
+      const res = await fetch("/api/task-form-options?place=1");
       if (!res.ok) return;
       const data = await res.json();
 

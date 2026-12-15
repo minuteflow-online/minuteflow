@@ -3,7 +3,7 @@ import { describe, it, expect, vi } from "vitest";
 vi.mock("@/lib/sendEmail", () => ({ sendResendEmailAlways: vi.fn() }));
 vi.mock("@/lib/notifyOne", () => ({ notifyOne: vi.fn() }));
 
-import { readAddVaInput, readInviteExtras } from "./orgInvites";
+import { canJoinClientTeam, readAddVaInput, readInviteExtras } from "./orgInvites";
 
 describe("readInviteExtras", () => {
   it("accepts the staff pop-up's employment types and a trimmed note", () => {
@@ -44,5 +44,20 @@ describe("readAddVaInput", () => {
     expect(readAddVaInput({ ...ok, password: "12345" })).toHaveProperty("error");
     expect(readAddVaInput({ ...ok, username: "ana reyes" })).toHaveProperty("error");
     expect(readAddVaInput({ ...ok, username: "ana%" })).toHaveProperty("error");
+  });
+});
+
+describe("canJoinClientTeam", () => {
+  it("lets VAs and staff be invited", () => {
+    for (const role of ["va", "admin", "manager", "coordinator", "specialist"]) {
+      expect(canJoinClientTeam({ role, is_active: true })).toBe(true);
+    }
+  });
+  it("never invites clients, the Founder, or turned-off accounts", () => {
+    expect(canJoinClientTeam({ role: "client" })).toBe(false);
+    expect(canJoinClientTeam({ role: "founder" })).toBe(false);
+    expect(canJoinClientTeam({ role: "ceo" })).toBe(false);
+    expect(canJoinClientTeam({ role: "va", is_active: false })).toBe(false);
+    expect(canJoinClientTeam(null)).toBe(false);
   });
 });
