@@ -3,7 +3,7 @@
 import React, { useState, useCallback, useEffect, useMemo, useRef } from "react";
 import type { Profile } from "@/types/database";
 import { createClient } from "@/lib/supabase/client";
-import { formatPayMoney, formatPayRate, payCurrencySymbol, parsePhpPerUsd, processingFeePesoNote, toUsd, normalizeByDateValue, type ByDateValue, type RateSegment } from "@/lib/payroll";
+import { formatPayMoney, formatPayRate, formatPayTotals, payCurrencySymbol, parsePhpPerUsd, processingFeePesoNote, toUsd, normalizeByDateValue, type ByDateValue, type RateSegment } from "@/lib/payroll";
 import { statusBadgeClasses, statusLabel } from "@/lib/taskSchedule";
 import { computeAttendancePay, type DayDecision } from "@/lib/salaryProration";
 import { formatDuration } from "@/lib/utils";
@@ -2199,6 +2199,21 @@ export default function PaystubTab({ profiles, orgTimezone, orgName }: Props) {
                   </tr>
                 ))}
               </tbody>
+              <tfoot>
+                <tr className="border-t-2 border-espresso/20 bg-parchment/20 font-semibold text-espresso">
+                  <td className="px-4 py-3" colSpan={2}>
+                    Total — {drafts.length} {drafts.length === 1 ? "draft" : "drafts"}
+                  </td>
+                  <td className="px-3 py-3 text-right">
+                    {(drafts.reduce((s, d) => s + Number(d.total_hours_ms), 0) / 3_600_000).toFixed(2)} hrs
+                  </td>
+                  {/* Pesos and dollars can't be added, so each currency is totalled on its own. */}
+                  <td className="px-3 py-3 text-right text-terracotta whitespace-nowrap">
+                    {formatPayTotals(drafts.map((d) => ({ amount: Number(d.gross_pay), currency: d.currency })))}
+                  </td>
+                  <td></td>
+                </tr>
+              </tfoot>
             </table>
           </div>
         )}
