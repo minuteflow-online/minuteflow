@@ -1428,6 +1428,25 @@ export default function PaystubTab({ profiles, orgTimezone, orgName }: Props) {
                           </tr>
                         ))}
                     </tbody>
+                    <tfoot>
+                      <tr className="border-t-2 border-linen font-semibold text-bark">
+                        <td className="pt-2">Total</td>
+                        <td className="pt-2 text-right">
+                          {formatDuration(Object.values(preview.byDate).reduce((s, ms) => s + ms, 0))}{" "}
+                          <span className="text-bark/40 font-normal">· {formatHours(Object.values(preview.byDate).reduce((s, ms) => s + ms, 0))}</span>
+                        </td>
+                        <td className="pt-2 text-right">
+                          {preview.isFixedPeriod
+                            ? "—"
+                            : previewMoney(
+                                Object.entries(preview.byDate).reduce(
+                                  (s, [date, ms]) => s + (ms / 3_600_000) * (preview.rateByDate?.[date] ?? preview.payRate),
+                                  0
+                                )
+                              )}
+                        </td>
+                      </tr>
+                    </tfoot>
                   </table>
                 )}
               </div>
@@ -1455,6 +1474,13 @@ export default function PaystubTab({ profiles, orgTimezone, orgName }: Props) {
                         </tr>
                       ))}
                     </tbody>
+                    <tfoot>
+                      <tr className="border-t-2 border-linen font-semibold text-bark">
+                        <td className="pt-2">Total</td>
+                        <td className="pt-2 text-right">{(preview.taskBreakdown ?? []).reduce((s, t) => s + t.entries, 0)}&times;</td>
+                        <td className="pt-2 text-right">{formatHours((preview.taskBreakdown ?? []).reduce((s, t) => s + t.ms, 0))}</td>
+                      </tr>
+                    </tfoot>
                   </table>
                 </div>
               )}
@@ -1517,6 +1543,14 @@ export default function PaystubTab({ profiles, orgTimezone, orgName }: Props) {
                         </tr>
                       ))}
                     </tbody>
+                    <tfoot>
+                      <tr className="border-t-2 border-linen font-semibold text-bark">
+                        <td className="pt-2" colSpan={3}>Total</td>
+                        <td className="pt-2 text-right">
+                          {previewMoney(preview.fixedAssignments.filter((a) => a.source === "va_task_assignment").reduce((s, a) => s + a.amount, 0))}
+                        </td>
+                      </tr>
+                    </tfoot>
                   </table>
                 </div>
               )}
@@ -1555,6 +1589,15 @@ export default function PaystubTab({ profiles, orgTimezone, orgName }: Props) {
                           />
                         ))}
                       </tbody>
+                      <tfoot>
+                        <tr className="border-t-2 border-linen font-semibold text-bark">
+                          <td className="pt-2" colSpan={4}>Total included in this paystub</td>
+                          <td className="pt-2 text-right">
+                            {previewMoney(currentPeriodOutputItems.filter(isOutputItemChecked).reduce((s, i) => s + i.amount, 0))}
+                          </td>
+                          <td></td>
+                        </tr>
+                      </tfoot>
                     </table>
                   ) : (
                     <p className="text-xs text-bark/40 italic py-1">No output-based items touched in this period.</p>
