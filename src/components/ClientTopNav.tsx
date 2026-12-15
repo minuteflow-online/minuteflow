@@ -103,7 +103,7 @@ export default function ClientTopNav({
   return (
     <>
       <header className="sticky top-0 z-50 border-b border-sand bg-white">
-        <div className="mx-auto flex h-14 max-w-7xl items-center justify-between gap-3 px-4 md:px-6">
+        <div className="mx-auto flex h-14 max-w-7xl items-center justify-between gap-3 px-4 xl:px-6">
           {/* Left: Brand, with the clock tucked underneath it */}
           <div className="flex flex-col items-start gap-0.5">
             <Link href="/client" className="flex items-center gap-1">
@@ -123,7 +123,7 @@ export default function ClientTopNav({
                 <Link
                   key={item.href}
                   href={item.href}
-                  className={`rounded-md px-3 py-1.5 text-sm font-medium transition-colors ${
+                  className={`whitespace-nowrap rounded-md px-1.5 py-1.5 text-[13px] font-medium transition-colors xl:px-3 xl:text-sm ${
                     isActive ? "bg-terracotta-soft text-terracotta" : "text-bark hover:bg-parchment hover:text-espresso"
                   }`}
                 >
@@ -134,7 +134,7 @@ export default function ClientTopNav({
           </nav>
 
           {/* Right: Report button, user chip (dropdown: log out), bell */}
-          <div className="flex items-center gap-2 md:gap-3">
+          <div className="flex items-center gap-2 xl:gap-3">
             <button
               type="button"
               onClick={() => setShowReportModal(true)}
@@ -142,7 +142,8 @@ export default function ClientTopNav({
               className="hidden cursor-pointer items-center md:flex gap-1.5 rounded-full border border-terracotta/30 bg-terracotta-soft px-3 py-1.5 text-[11px] font-semibold text-terracotta transition-colors hover:bg-terracotta hover:text-white"
             >
               <BugIcon className="h-3.5 w-3.5 shrink-0" />
-              <span className="hidden sm:inline">Report Bug / Idea</span>
+              {/* Icon only below xl, name below lg — same as the staff bar, so tablets don't scroll sideways */}
+              <span className="hidden whitespace-nowrap xl:inline">Report Bug / Idea</span>
             </button>
 
             <div className="relative flex items-center gap-2 rounded-full bg-parchment py-1 pl-1 pr-3">
@@ -152,7 +153,7 @@ export default function ClientTopNav({
                 onClick={() => setShowUserMenu((o) => !o)}
                 className="flex cursor-pointer items-center gap-1.5"
               >
-                <div className="hidden sm:block text-left">
+                <div className="hidden lg:block text-left whitespace-nowrap">
                   <p className="text-xs font-medium text-espresso leading-tight">{fullName}</p>
                   <p className="text-[10px] text-bark leading-tight">{roleLabel}</p>
                 </div>
