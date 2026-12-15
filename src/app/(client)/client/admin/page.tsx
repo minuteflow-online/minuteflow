@@ -29,7 +29,7 @@ import { PhoneDrawerBackdrop, PhoneMenuButton, phoneDrawerClass } from "@/compon
  * routes.
  */
 
-type ClientAdminTab = "overview" | "screenshots" | "projects" | "billing" | "team" | "task_assignments" | "va_resources" | "va_feedback" | "va_requests" | "va_broadcasts" | "bug_reports";
+type ClientAdminTab = "overview" | "screenshots" | "projects" | "billing" | "team" | "task_assignments" | "va_resources" | "va_feedback" | "va_requests" | "va_broadcasts" | "va_onboarding" | "bug_reports";
 type Section = "admin" | "team";
 
 // Icons copied from the real Admin panel's SIDEBAR_TABS so the two match.
@@ -133,10 +133,21 @@ const TABS: Record<ClientAdminTab, { label: string; subtitle: string; icon: Reac
   },
   va_broadcasts: {
     label: "Broadcasts",
-    subtitle: "Send announcements to your VAs",
+    subtitle: "Send broadcasts, memos, and announcements to your team",
     icon: (
       <svg className="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5">
         <path d="M22 12h-4l-3 9L9 3l-3 9H2" />
+      </svg>
+    ),
+  },
+  va_onboarding: {
+    label: "Onboarding",
+    subtitle: "What new VAs see on their Start Here page",
+    icon: (
+      <svg className="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5">
+        <path d="M12 2L2 7l10 5 10-5-10-5z" />
+        <path d="M2 17l10 5 10-5" />
+        <path d="M2 12l10 5 10-5" />
       </svg>
     ),
   },
@@ -161,7 +172,7 @@ const GROUPS: Record<Section, Group[]> = {
     { id: "work", label: "Work", tabs: ["projects"] },
     { id: "billing", label: "Billing", tabs: ["billing"] },
   ],
-  team: [{ id: "team", label: "Team", tabs: ["team", "task_assignments", "va_resources", "va_feedback", "va_requests", "va_broadcasts", "bug_reports"] }],
+  team: [{ id: "team", label: "Team", tabs: ["team", "task_assignments", "va_resources", "va_feedback", "va_requests", "va_broadcasts", "va_onboarding", "bug_reports"] }],
 };
 
 const SECTION_OF: Record<ClientAdminTab, Section> = {
@@ -175,6 +186,7 @@ const SECTION_OF: Record<ClientAdminTab, Section> = {
   va_feedback: "team",
   va_requests: "team",
   va_broadcasts: "team",
+  va_onboarding: "team",
   bug_reports: "team",
 };
 
@@ -386,6 +398,7 @@ function ClientAdminPanel({ initialTab }: { initialTab: ClientAdminTab }) {
           {activeTab === "va_feedback" && <ClientVaFeedbackPanel key={refreshKey} />}
           {activeTab === "va_requests" && <ClientVaRequestsPanel key={refreshKey} />}
           {activeTab === "va_broadcasts" && <ClientBroadcastsPanel key={refreshKey} />}
+          {activeTab === "va_onboarding" && <ClientBroadcastsPanel key={`onboarding-${refreshKey}`} categories={["onboarding"]} />}
           {activeTab === "bug_reports" && <ClientBugReportsPanel key={refreshKey} />}
           {activeTab === "task_assignments" && (
             <div className="space-y-5">

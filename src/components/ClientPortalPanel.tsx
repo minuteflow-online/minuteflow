@@ -3,13 +3,34 @@
 import { useCallback, useEffect, useState } from "react";
 import { createClient } from "@/lib/supabase/client";
 import AvatarUpload from "@/components/AvatarUpload";
+import ClientBroadcastsPanel from "@/components/ClientBroadcastsPanel";
+import ClientResourcesPanel from "@/components/ClientResourcesPanel";
+import ClientVaRequestsPanel from "@/components/ClientVaRequestsPanel";
+import ClientVaFeedbackPanel from "@/components/ClientVaFeedbackPanel";
+import ClientBugReportsPanel from "@/components/ClientBugReportsPanel";
+import { useUrlTab } from "@/hooks/useUrlTab";
 import { PhoneDrawerBackdrop, PhoneMenuButton, phoneDrawerClass } from "@/components/PhoneSideMenu";
 
 // The client's Portal, in the same shell as the staff Portal
 // (src/app/(app)/portal/page.tsx): left sidebar of tabs, page title +
 // subtitle, and the profile page's card chrome. Classes are lifted from there.
+// Start Here / SOPs / Memos… hold the client's own posts for their VAs (the
+// same screens as Admin → Team), never the agency's. Paystubs is left out on
+// purpose: pay stays with the agency.
 
-type ClientPortalTab = "profile" | "organization" | "change_password";
+type ClientPortalTab =
+  | "profile"
+  | "organization"
+  | "onboarding"
+  | "sops"
+  | "jobs"
+  | "requests"
+  | "feedback"
+  | "trainings"
+  | "memos"
+  | "coaching_notes"
+  | "change_password"
+  | "bug_reports";
 
 const TABS: { id: ClientPortalTab; label: string; subtitle: string; icon: React.ReactNode }[] = [
   {
@@ -35,6 +56,100 @@ const TABS: { id: ClientPortalTab; label: string; subtitle: string; icon: React.
     ),
   },
   {
+    id: "onboarding",
+    label: "Start Here",
+    subtitle: "What new VAs see first when they join your team",
+    icon: (
+      <svg className="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5">
+        <path d="M12 2L2 7l10 5 10-5-10-5z" />
+        <path d="M2 17l10 5 10-5" />
+        <path d="M2 12l10 5 10-5" />
+      </svg>
+    ),
+  },
+  {
+    id: "sops",
+    label: "SOPs",
+    subtitle: "Your SOPs, guides and links for your VAs",
+    icon: (
+      <svg className="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5">
+        <path d="M14 2H6a2 2 0 00-2 2v16a2 2 0 002 2h12a2 2 0 002-2V8z" />
+        <polyline points="14 2 14 8 20 8" />
+        <line x1="16" y1="13" x2="8" y2="13" />
+        <line x1="16" y1="17" x2="8" y2="17" />
+        <polyline points="10 9 9 9 8 9" />
+      </svg>
+    ),
+  },
+  {
+    id: "jobs",
+    label: "Job Postings",
+    subtitle: "Openings you share with your VAs",
+    icon: (
+      <svg className="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5">
+        <rect x="2" y="7" width="20" height="14" rx="2" />
+        <path d="M16 7V5a2 2 0 00-2-2h-4a2 2 0 00-2 2v2" />
+        <line x1="12" y1="12" x2="12" y2="16" />
+        <line x1="10" y1="14" x2="14" y2="14" />
+      </svg>
+    ),
+  },
+  {
+    id: "requests",
+    label: "Requests",
+    subtitle: "Time off and other requests from your VAs",
+    icon: (
+      <svg className="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5">
+        <path d="M9 11l3 3L22 4" />
+        <path d="M21 12v7a2 2 0 01-2 2H5a2 2 0 01-2-2V5a2 2 0 012-2h11" />
+      </svg>
+    ),
+  },
+  {
+    id: "feedback",
+    label: "Feedback",
+    subtitle: "Feedback your VAs send you",
+    icon: (
+      <svg className="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5">
+        <path d="M21 15a2 2 0 01-2 2H7l-4 4V5a2 2 0 012-2h14a2 2 0 012 2z" />
+      </svg>
+    ),
+  },
+  {
+    id: "trainings",
+    label: "Trainings",
+    subtitle: "Trainings for your VAs",
+    icon: (
+      <svg className="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5">
+        <path d="M2 3h6a4 4 0 014 4v14a3 3 0 00-3-3H2z" />
+        <path d="M22 3h-6a4 4 0 00-4 4v14a3 3 0 013-3h7z" />
+      </svg>
+    ),
+  },
+  {
+    id: "memos",
+    label: "Memos",
+    subtitle: "Memos and announcements to your VAs",
+    icon: (
+      <svg className="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5">
+        <path d="M14 2H6a2 2 0 00-2 2v16a2 2 0 002 2h12a2 2 0 002-2V8z" />
+        <polyline points="14 2 14 8 20 8" />
+        <line x1="16" y1="13" x2="8" y2="13" />
+        <line x1="16" y1="17" x2="8" y2="17" />
+      </svg>
+    ),
+  },
+  {
+    id: "coaching_notes",
+    label: "Communication & Coaching",
+    subtitle: "Notes and coaching for your VAs",
+    icon: (
+      <svg className="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5">
+        <path d="M17 8h2a2 2 0 012 2v6a2 2 0 01-2 2h-2v4l-4-4H9a1.994 1.994 0 01-1.414-.586m0 0L11 14h4a2 2 0 002-2V6a2 2 0 00-2-2H5a2 2 0 00-2 2v6a2 2 0 002 2h2v4l.586-.586z" />
+      </svg>
+    ),
+  },
+  {
     id: "change_password",
     label: "Change Password",
     subtitle: "Update your account password",
@@ -45,7 +160,20 @@ const TABS: { id: ClientPortalTab; label: string; subtitle: string; icon: React.
       </svg>
     ),
   },
+  {
+    id: "bug_reports",
+    label: "Bugs & Requests",
+    subtitle: "Report a bug or request a feature for MinuteFlow",
+    icon: (
+      <svg className="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5">
+        <path d="M12 2a4 4 0 014 4v1H8V6a4 4 0 014-4z" />
+        <path d="M5 10h14M12 7v12M6 10v4a6 6 0 0012 0v-4" />
+      </svg>
+    ),
+  },
 ];
+
+const TAB_IDS = TABS.map((t) => t.id);
 
 type Msg = { type: "ok" | "err"; text: string } | null;
 
@@ -63,7 +191,7 @@ function SaveMsg({ msg }: { msg: Msg }) {
 export default function ClientPortalPanel() {
   const supabase = createClient();
   const [loading, setLoading] = useState(true);
-  const [activeTab, setActiveTab] = useState<ClientPortalTab>("profile");
+  const [activeTab, setActiveTab] = useUrlTab<ClientPortalTab>("tab", "profile", TAB_IDS);
   // Phones: the side menu is a drawer (PhoneSideMenu); picking a tab closes it.
   const [menuOpen, setMenuOpen] = useState(false);
   const pickTab = (t: ClientPortalTab) => {
@@ -147,7 +275,7 @@ export default function ClientPortalPanel() {
                 <button
                   key={t.id}
                   onClick={() => pickTab(t.id)}
-                  className={`w-full flex items-center gap-2.5 px-3 py-2 rounded-lg text-[13px] font-medium transition-colors cursor-pointer ${
+                  className={`w-full flex items-center gap-2.5 px-3 py-2 rounded-lg text-left text-[13px] font-medium transition-colors cursor-pointer ${
                     isActive ? "bg-terracotta text-white" : "text-walnut hover:bg-sand hover:text-espresso"
                   }`}
                 >
@@ -188,7 +316,16 @@ export default function ClientPortalPanel() {
             <MessagingTimeCard orgId={orgId} enabled={trackMessagingTime} onChange={setTrackMessagingTime} />
           </div>
         )}
+        {activeTab === "onboarding" && <ClientBroadcastsPanel key="onboarding" categories={["onboarding"]} />}
+        {activeTab === "sops" && <ClientResourcesPanel />}
+        {activeTab === "jobs" && <ClientBroadcastsPanel key="jobs" categories={["job_posting"]} />}
+        {activeTab === "requests" && <ClientVaRequestsPanel />}
+        {activeTab === "feedback" && <ClientVaFeedbackPanel />}
+        {activeTab === "trainings" && <ClientBroadcastsPanel key="trainings" categories={["training"]} />}
+        {activeTab === "memos" && <ClientBroadcastsPanel key="memos" categories={["memo", "announcement"]} />}
+        {activeTab === "coaching_notes" && <ClientBroadcastsPanel key="coaching" categories={["coaching_notes"]} />}
         {activeTab === "change_password" && <ChangePasswordCard />}
+        {activeTab === "bug_reports" && <ClientBugReportsPanel />}
       </main>
     </div>
   );

@@ -1,12 +1,14 @@
 import { createClient } from "@/lib/supabase/server";
 import { hasBroadAdminAccess } from "@/lib/financialAccess";
+import { serviceClient, vaBoardScope } from "@/lib/clientAdminAccess";
 
 export const dynamic = "force-dynamic";
 
 /**
  * GET /api/va-resources?type=onboarding|sop|coaching|job_posting
  * Returns active VA resources for the given type.
- * Any authenticated user can read.
+ * Any authenticated user can read, except that a VA working for a client right
+ * now gets none: they see that client's SOPs (/api/my-client-posts) instead.
  */
 export async function GET(request: Request) {
   const supabase = await createClient();
@@ -15,6 +17,15 @@ export async function GET(request: Request) {
 
   const { searchParams } = new URL(request.url);
   const type = searchParams.get("type");
+
+  if ((await vaBoardScope(serviceClient(), user.id)).clientOnly) {
+    const { data: profile } = await supabase
+      .from("profiles")
+      .select("role, department, position")
+      .eq("id", user.id)
+      .single();
+    if (!hasBroadAdminAccess(profile)) return Response.json({ resources: [] });
+  }
 
   let query = supabase
     .from("va_resources")

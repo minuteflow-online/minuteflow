@@ -9,33 +9,36 @@ export const dynamic = "force-dynamic";
  * active member, and only broadcasts addressed to them (or to the whole team).
  * Client logins never reach this route (not on clientApiGuard's allowlist).
  *
- * GET                       → { broadcasts, resources } for the caller
+ * GET                       → { broadcasts, resources, clientPlace, teamName } for the caller.
+ *                             clientPlace: they're working in a client team now, so the
+ *                             Portal shows that team's posts only, not the agency's.
  * POST { broadcastId }      → "Got it" on one of those broadcasts
  */
 
-async function callerOrgs(): Promise<{ userId: string; orgIds: string[] } | Response> {
+async function callerOrgs(): Promise<{ userId: string; orgIds: string[]; clientPlace: boolean } | Response> {
   const supabase = await createClient();
   const {
     data: { user },
   } = await supabase.auth.getUser();
   if (!user) return Response.json({ error: "Unauthorized" }, { status: 401 });
-  const { orgIds } = await vaBoardScope(serviceClient(), user.id);
-  return { userId: user.id, orgIds };
+  const { orgIds, clientOnly } = await vaBoardScope(serviceClient(), user.id);
+  return { userId: user.id, orgIds, clientPlace: clientOnly };
 }
 
 export async function GET() {
   const who = await callerOrgs();
   if (who instanceof Response) return who;
-  const { userId, orgIds } = who;
-  if (orgIds.length === 0) return Response.json({ broadcasts: [], resources: [] });
+  const { userId, orgIds, clientPlace } = who;
+  if (orgIds.length === 0) return Response.json({ broadcasts: [], resources: [], clientPlace, teamName: null });
 
   const admin = serviceClient();
   const [{ data: orgs }, { data: broadcasts }, { data: resources }] = await Promise.all([
     admin.from("organizations").select("id, name").in("id", orgIds),
     admin
       .from("org_broadcasts")
-      .select("id, organization_id, title, body, link, recipient_ids, created_at")
+      .select("id, organization_id, title, body, link, category, pinned, recipient_ids, created_at")
       .in("organization_id", orgIds)
+      .order("pinned", { ascending: false })
       .order("created_at", { ascending: false }),
     admin
       .from("org_resources")
@@ -59,12 +62,16 @@ export async function GET() {
   const readIds = new Set((reads ?? []).map((r) => r.broadcast_id));
 
   return Response.json({
+    clientPlace,
+    teamName: orgName.get(orgIds[0]) ?? null,
     broadcasts: mine.map((b) => ({
       id: b.id,
       orgName: orgName.get(b.organization_id as string) ?? "Client",
       title: b.title,
       body: b.body,
       link: b.link,
+      category: b.category,
+      pinned: b.pinned,
       createdAt: b.created_at,
       acknowledged: readIds.has(b.id as string),
     })),
