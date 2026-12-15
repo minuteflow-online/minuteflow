@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
-import { ORG_INVITE_EVENT } from "@/lib/orgInviteEvents";
+import { ORG_INVITE_EVENT, ORG_JOINED_EVENT } from "@/lib/orgInviteEvents";
 
 type PendingInvite = {
   id: string;
@@ -58,9 +58,10 @@ export default function OrgInviteBanner() {
         return;
       }
       setInvites((prev) => prev.filter((i) => i.id !== invite.id));
+      if (action === "accept") window.dispatchEvent(new Event(ORG_JOINED_EVENT));
       setNotice(
         action === "accept"
-          ? `You joined ${invite.organizationName}. Their tasks will show up in your assigned tasks.`
+          ? `You joined ${invite.organizationName}. To see their tasks, make sure "Working for" at the top is set to them.`
           : `You declined ${invite.organizationName}'s invite.`
       );
     } finally {

@@ -9,3 +9,6 @@ export const ORG_INVITE_EVENT = "minuteflow:org-invite";
 export function announceOrgInvite() {
   if (typeof window !== "undefined") window.dispatchEvent(new Event(ORG_INVITE_EVENT));
 }
+
+/** Fired after joining a client team, so the "Working for" menu picks up the new place without a refresh. */
+export const ORG_JOINED_EVENT = "minuteflow:org-joined";

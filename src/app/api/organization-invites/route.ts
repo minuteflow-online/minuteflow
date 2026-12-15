@@ -53,9 +53,9 @@ async function verifyClient(): Promise<
 /**
  * POST /api/organization-invites
  * Body: { email: string, employment_type?: string, message?: string }
- * Client only. An existing account is never added outright: only a plain VA
- * account can be invited, and it joins as "invited" — the client gets no
- * access to them until the VA accepts on their own dashboard
+ * Client only. An existing account is never added outright: a VA or agency
+ * staff account (see canJoinClientTeam) joins as "invited" — the client gets
+ * no access to them until they accept on their own dashboard
  * (/api/organization-invites/respond). An email with no account gets a
  * signup invite instead, through the same flow staff invites use.
  */

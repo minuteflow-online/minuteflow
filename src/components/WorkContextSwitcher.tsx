@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
+import { ORG_JOINED_EVENT } from "@/lib/orgInviteEvents";
 
 type Place = { id: string | null; name: string };
 type Ctx = { options: Place[]; current: Place | null; canSwitch: boolean; taskRunning: boolean };
@@ -23,6 +24,9 @@ export default function WorkContextSwitcher() {
 
   useEffect(() => {
     void load();
+    const onJoined = () => void load();
+    window.addEventListener(ORG_JOINED_EVENT, onJoined);
+    return () => window.removeEventListener(ORG_JOINED_EVENT, onJoined);
   }, [load]);
 
   useEffect(() => {

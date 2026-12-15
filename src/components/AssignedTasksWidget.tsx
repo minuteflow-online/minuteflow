@@ -669,10 +669,13 @@ export default function AssignedTasksWidget({
                                 strokeLinejoin="round"
                               />
                             </svg>
-                            <span className="min-w-0 break-words text-[13px] font-semibold text-espresso leading-tight group-hover:text-terracotta transition-colors">
-                              {primaryText}
+                            {/* Wraps, so in a narrow column the badge drops below the title instead of squeezing it. */}
+                            <span className="flex flex-wrap items-center gap-x-1.5 gap-y-1 min-w-0">
+                              <span className="min-w-0 break-words text-[13px] font-semibold text-espresso leading-tight group-hover:text-terracotta transition-colors">
+                                {primaryText}
+                              </span>
+                              <ClientBadge organizationId={detail.organization_id} clientName={detail.account} />
                             </span>
-                            <ClientBadge organizationId={detail.organization_id} clientName={detail.account} />
                           </button>
                         </div>
                         <div className="flex items-center gap-1.5 shrink-0 ml-auto">

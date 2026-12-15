@@ -2,6 +2,7 @@ import type { SupabaseClient, User } from "@supabase/supabase-js";
 import { sendResendEmailAlways } from "@/lib/sendEmail";
 import { escapeHtml, plainToHtml } from "@/lib/richText";
 import { notifyOne } from "@/lib/notifyOne";
+import { isFounder } from "@/lib/financialAccess";
 
 /*
  * How a client brings a VA onto their team: Invite VA (/api/organization-invites)
@@ -86,17 +87,27 @@ export async function findAuthUserByEmail(admin: SupabaseClient, email: string):
 }
 
 /**
- * An email that already has an account is never added outright: only a plain
- * VA account can be invited, and it joins as "invited" until the VA accepts on
- * their own dashboard. Staff and other clients get nothing — and the caller
- * answers the same either way, so it never confirms an email is on MinuteFlow.
+ * Who a client can invite when the email already has an account: any active
+ * agency person — VAs, and staff who also do VA work (Toni, 2026-12-15). Not
+ * other clients, and not the Founder, who doesn't do tracked task work. Their
+ * agency role is untouched: a client never gains any say over it.
+ */
+export function canJoinClientTeam(profile: { role?: string | null; is_active?: boolean | null } | null | undefined): boolean {
+  return Boolean(profile?.role) && profile?.role !== "client" && !isFounder(profile) && profile?.is_active !== false;
+}
+
+/**
+ * An email that already has an account is never added outright: it joins as
+ * "invited" until the person accepts on their own dashboard. Accounts that
+ * can't join (see canJoinClientTeam) get nothing — and the caller answers the
+ * same either way, so it never confirms an email is on MinuteFlow.
  */
 export async function inviteExistingAccount(
   admin: SupabaseClient,
   opts: { user: User; email: string; organizationId: string; invitedBy: string; orgName: string; message: string | null }
 ): Promise<{ ok: true } | { error: string; status: number }> {
-  const { data: profile } = await admin.from("profiles").select("role").eq("id", opts.user.id).maybeSingle();
-  if (profile?.role !== "va") return { ok: true };
+  const { data: profile } = await admin.from("profiles").select("role, is_active").eq("id", opts.user.id).maybeSingle();
+  if (!canJoinClientTeam(profile)) return { ok: true };
 
   const { data: existingMember } = await admin
     .from("organization_members")
