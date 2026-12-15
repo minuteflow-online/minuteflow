@@ -275,7 +275,7 @@ export default function ClientPortalPanel() {
                 <button
                   key={t.id}
                   onClick={() => pickTab(t.id)}
-                  className={`w-full flex items-center gap-2.5 px-3 py-2 rounded-lg text-[13px] font-medium transition-colors cursor-pointer ${
+                  className={`w-full flex items-center gap-2.5 px-3 py-2 rounded-lg text-left text-[13px] font-medium transition-colors cursor-pointer ${
                     isActive ? "bg-terracotta text-white" : "text-walnut hover:bg-sand hover:text-espresso"
                   }`}
                 >
