@@ -233,6 +233,32 @@ export function sendAddedToTeamEmail({ email, orgName, confirmUrl }: { email: st
   );
 }
 
+/** A client asked for a VA they added to get a password reset. The link signs the VA in — inbox only. */
+export function sendVaPasswordResetEmail({ email, orgName, resetUrl }: { email: string; orgName: string; resetUrl: string }) {
+  return sendResendEmailAlways(
+    {
+      method: "POST",
+      headers: { Authorization: `Bearer ${RESEND_API_KEY}`, "Content-Type": "application/json" },
+      body: JSON.stringify({
+        from: "MinuteFlow <noreply@minuteflow.click>",
+        to: [email],
+        subject: "Reset your MinuteFlow password",
+        html: emailShell({
+          title: "Reset your password",
+          subtitle: `${escapeHtml(orgName)} requested this for you`,
+          body: `<strong>${escapeHtml(orgName)}</strong> asked us to send you a link to choose a new MinuteFlow password.
+          The link works for 1 hour. Your current password keeps working until you choose a new one,
+          so if you don't need this you can ignore this email.`,
+          message: null,
+          orgName,
+          button: { href: resetUrl, label: "Choose a new password" },
+        }),
+      }),
+    },
+    { type: "password_reset", label: email, sublabel: `Requested by ${orgName}` }
+  );
+}
+
 function emailShell({
   title,
   subtitle,
