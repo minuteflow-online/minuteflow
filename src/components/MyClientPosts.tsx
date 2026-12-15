@@ -1,9 +1,10 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { ORG_BROADCAST_STYLES, type OrgBroadcastCategory } from "@/lib/orgBroadcasts";
 
 // What the client teams a VA works for have posted for them — shown above the
-// agency's own Memos / SOPs in the VA Portal, labelled with the client's name.
+// agency's own posts (or SOPs) in the matching VA Portal tab, labelled with the client's name.
 // Renders nothing for anyone who isn't on a client team (/api/my-client-posts
 // returns empty lists), so the agency-only portal is unchanged.
 
@@ -13,13 +14,18 @@ type Broadcast = {
   title: string;
   body: string;
   link: string | null;
+  category: OrgBroadcastCategory;
+  pinned: boolean;
   createdAt: string;
   acknowledged: boolean;
 };
 type Resource = { id: string; orgName: string; title: string; content: string | null; url: string | null };
 
-export default function MyClientPosts({ kind }: { kind: "broadcasts" | "resources" }) {
-  const [broadcasts, setBroadcasts] = useState<Broadcast[]>([]);
+export default function MyClientPosts(
+  props: { kind: "resources" } | { kind: "broadcasts"; categories: OrgBroadcastCategory[] }
+) {
+  const { kind } = props;
+  const [allBroadcasts, setBroadcasts] = useState<Broadcast[]>([]);
   const [resources, setResources] = useState<Resource[]>([]);
   const [openId, setOpenId] = useState<string | null>(null);
   const [acking, setAcking] = useState<string | null>(null);
@@ -50,6 +56,8 @@ export default function MyClientPosts({ kind }: { kind: "broadcasts" | "resource
     if (res.ok) setBroadcasts((prev) => prev.map((b) => (b.id === id ? { ...b, acknowledged: true } : b)));
   };
 
+  const broadcasts =
+    props.kind === "broadcasts" ? allBroadcasts.filter((b) => props.categories.includes(b.category)) : [];
   const items = kind === "broadcasts" ? broadcasts : resources;
   if (items.length === 0) return null;
 
@@ -83,6 +91,8 @@ export default function MyClientPosts({ kind }: { kind: "broadcasts" | "resource
                       </span>
                     </div>
                     <div className="text-[11px] text-stone/80">
+                      {b.pinned ? "📌 Pinned · " : ""}
+                      {ORG_BROADCAST_STYLES[b.category]?.label ?? "Post"} ·{" "}
                       {new Date(b.createdAt).toLocaleString("en-US", { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" })}
                       {b.acknowledged ? " · ✓ Got it" : ""}
                     </div>

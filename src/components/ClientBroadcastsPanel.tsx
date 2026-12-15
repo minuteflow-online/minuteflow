@@ -1,10 +1,13 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { ORG_BROADCAST_CATEGORIES, ORG_BROADCAST_STYLES, type OrgBroadcastCategory } from "@/lib/orgBroadcasts";
 
-// A client's announcements to their own VAs. Data: /api/client-admin/broadcasts
-// (this org only). Each VA gets a bell + Telegram note and sees the post in
-// their Portal → Memos, where they press "Got it"; this list shows who has.
+// A client's posts to their own VAs. Data: /api/client-admin/broadcasts (this
+// org only). Each VA gets a bell + Telegram note and sees the post in the
+// Portal tab for its type, where they press "Got it"; this list shows who has.
+// Pass `categories` to show and create only those types (the client Portal's
+// Memos, Trainings… tabs and Admin → Onboarding).
 
 type Person = { id: string; name: string };
 type Broadcast = {
@@ -12,6 +15,8 @@ type Broadcast = {
   title: string;
   body: string;
   link: string | null;
+  category: OrgBroadcastCategory;
+  pinned: boolean;
   createdAt: string;
   authorName: string | null;
   toEveryone: boolean;
@@ -28,19 +33,30 @@ function fmt(iso: string) {
   return new Date(iso).toLocaleString("en-US", { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
 }
 
-export default function ClientBroadcastsPanel() {
+const PILL = (on: boolean) =>
+  `rounded-full px-3 py-1 text-[11px] font-medium transition-colors ${
+    on ? "bg-terracotta-soft text-terracotta" : "bg-parchment text-walnut hover:bg-sand"
+  }`;
+
+export default function ClientBroadcastsPanel({ categories }: { categories?: OrgBroadcastCategory[] }) {
+  const types: readonly OrgBroadcastCategory[] = categories ?? ORG_BROADCAST_CATEGORIES;
+  const noun = types.length === 1 ? ORG_BROADCAST_STYLES[types[0]].label : categories ? "Memo" : "Broadcast";
   const [vas, setVas] = useState<Person[]>([]);
   const [broadcasts, setBroadcasts] = useState<Broadcast[] | null>(null);
   const [reloadKey, setReloadKey] = useState(0);
 
+  const [filter, setFilter] = useState<OrgBroadcastCategory | "all">("all");
   const [showForm, setShowForm] = useState(false);
+  const [editingId, setEditingId] = useState<string | null>(null);
+  const [category, setCategory] = useState<OrgBroadcastCategory>(types[0]);
   const [title, setTitle] = useState("");
   const [body, setBody] = useState("");
   const [link, setLink] = useState("");
-  const [everyone, setEveryone] = useState(true);
+  const [everyone, setEveryone] = useState(types[0] !== "coaching_notes");
   const [picked, setPicked] = useState<Set<string>>(new Set());
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
+  const [listError, setListError] = useState("");
   const [openId, setOpenId] = useState<string | null>(null);
   const [confirmDelete, setConfirmDelete] = useState<string | null>(null);
 
@@ -62,21 +78,49 @@ export default function ClientBroadcastsPanel() {
   }, [reloadKey]);
 
   const reset = () => {
+    setEditingId(null);
+    setCategory(types[0]);
     setTitle("");
     setBody("");
     setLink("");
-    setEveryone(true);
+    setEveryone(types[0] !== "coaching_notes");
     setPicked(new Set());
     setError("");
+  };
+
+  const startEdit = (b: Broadcast) => {
+    reset();
+    setEditingId(b.id);
+    setTitle(b.title);
+    setBody(b.body);
+    setLink(b.link ?? "");
+    setCategory(b.category);
+    setShowForm(true);
+    window.scrollTo({ top: 0, behavior: "smooth" });
+  };
+
+  const togglePin = async (b: Broadcast) => {
+    setListError("");
+    const res = await fetch("/api/client-admin/broadcasts", {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ id: b.id, pinned: !b.pinned }),
+    });
+    if (!res.ok) setListError("Could not change the pin. Try again.");
+    setReloadKey((k) => k + 1);
   };
 
   const publish = async () => {
     setSaving(true);
     setError("");
     const res = await fetch("/api/client-admin/broadcasts", {
-      method: "POST",
+      method: editingId ? "PATCH" : "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ title, body, link, recipientIds: everyone ? undefined : Array.from(picked) }),
+      body: JSON.stringify(
+        editingId
+          ? { id: editingId, title, body, link, category }
+          : { title, body, link, category, recipientIds: everyone ? undefined : Array.from(picked) }
+      ),
     });
     const data = await res.json().catch(() => ({}));
     setSaving(false);
@@ -99,20 +143,24 @@ export default function ClientBroadcastsPanel() {
     setReloadKey((k) => k + 1);
   };
 
+  const shown = (broadcasts ?? []).filter(
+    (b) => types.includes(b.category) && (filter === "all" || b.category === filter)
+  );
+
   return (
     <div className="space-y-5">
       <div className="flex items-center justify-between gap-3">
         <p className="text-[12px] text-stone">
-          Announcements to your VAs. Each one gets a notification and confirms with &quot;Got it&quot;.
+          Your VAs get a notification, see it in their Portal, and confirm with &quot;Got it&quot;.
         </p>
         {!showForm && (
           <button
-            onClick={() => setShowForm(true)}
+            onClick={() => { reset(); setShowForm(true); }}
             disabled={vas.length === 0}
             title={vas.length === 0 ? "Add a VA to your team first" : undefined}
             className="shrink-0 px-3 py-1.5 rounded-lg bg-terracotta text-white text-[11px] font-semibold hover:bg-terracotta/90 transition-colors disabled:opacity-50"
           >
-            + New Broadcast
+            + New {noun}
           </button>
         )}
       </div>
@@ -120,7 +168,7 @@ export default function ClientBroadcastsPanel() {
       {showForm && (
         <div className="rounded-xl border border-sand bg-white p-4 space-y-3">
           <div className="flex items-center justify-between">
-            <h3 className="text-xs font-bold text-espresso uppercase tracking-wide">New Broadcast</h3>
+            <h3 className="text-xs font-bold text-espresso uppercase tracking-wide">{editingId ? "Edit" : "New"} {noun}</h3>
             <button
               onClick={() => { reset(); setShowForm(false); }}
               className="text-bark hover:text-terracotta text-lg leading-none cursor-pointer"
@@ -128,6 +176,27 @@ export default function ClientBroadcastsPanel() {
               &times;
             </button>
           </div>
+          {types.length > 1 && (
+            <div>
+              <p className={LABEL}>Type</p>
+              <div className="flex flex-wrap gap-1.5">
+                {types.map((c) => (
+                  <button
+                    key={c}
+                    type="button"
+                    onClick={() => {
+                      setCategory(c);
+                      // Coaching is usually for one person, so don't default it to everyone.
+                      if (c === "coaching_notes") setEveryone(false);
+                    }}
+                    className={PILL(category === c)}
+                  >
+                    {ORG_BROADCAST_STYLES[c].label}
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
           <div>
             <p className={LABEL}>Title</p>
             <input value={title} onChange={(e) => setTitle(e.target.value)} className={INPUT} placeholder="e.g. New process for client emails" />
@@ -140,6 +209,7 @@ export default function ClientBroadcastsPanel() {
             <p className={LABEL}>Link (optional)</p>
             <input value={link} onChange={(e) => setLink(e.target.value)} className={INPUT} placeholder="https://" />
           </div>
+          {!editingId && (
           <div>
             <p className={LABEL}>Send to</p>
             <div className="flex gap-1.5">
@@ -185,9 +255,14 @@ export default function ClientBroadcastsPanel() {
               </div>
             )}
           </div>
+          )}
           <div className="flex items-center gap-3">
-            <button onClick={publish} disabled={saving || !title.trim() || !body.trim()} className={BTN_PRIMARY}>
-              {saving ? "Publishing…" : "Publish"}
+            <button
+              onClick={publish}
+              disabled={saving || !title.trim() || !body.trim() || (!editingId && !everyone && picked.size === 0)}
+              className={BTN_PRIMARY}
+            >
+              {editingId ? (saving ? "Saving…" : "Save") : saving ? "Publishing…" : "Publish"}
             </button>
             <button onClick={() => { reset(); setShowForm(false); }} className={BTN_SECONDARY}>
               Cancel
@@ -197,20 +272,33 @@ export default function ClientBroadcastsPanel() {
         </div>
       )}
 
+      {types.length > 1 && (
+        <div className="flex flex-wrap items-center gap-1.5">
+          <span className="mr-1 text-[10px] font-semibold text-walnut tracking-wide uppercase">Type</span>
+          <button type="button" onClick={() => setFilter("all")} className={PILL(filter === "all")}>All</button>
+          {types.map((c) => (
+            <button key={c} type="button" onClick={() => setFilter(c)} className={PILL(filter === c)}>
+              {ORG_BROADCAST_STYLES[c].label}
+            </button>
+          ))}
+        </div>
+      )}
+
       <div className="rounded-xl border border-sand bg-white p-4 space-y-3">
         <h3 className="text-xs font-bold text-espresso uppercase tracking-wide">Sent</h3>
+        {listError && <p className="text-xs font-medium text-terracotta">{listError}</p>}
         {broadcasts === null ? (
           <div className="flex items-center gap-2 py-4 text-sm text-stone">
             <div className="h-4 w-4 rounded-full border-2 border-sand border-t-terracotta animate-spin" />
             Loading...
           </div>
-        ) : broadcasts.length === 0 ? (
+        ) : shown.length === 0 ? (
           <p className="text-[12px] text-stone">
-            {vas.length === 0 ? "Add a VA to your team, then send them announcements here." : "No broadcasts yet."}
+            {vas.length === 0 ? "Add a VA to your team, then post to them here." : "Nothing here yet."}
           </p>
         ) : (
           <div className="space-y-2">
-            {broadcasts.map((b) => {
+            {shown.map((b) => {
               const total = b.acknowledged.length + b.pending.length;
               const isOpen = openId === b.id;
               return (
@@ -233,6 +321,10 @@ export default function ClientBroadcastsPanel() {
                       </span>
                     </div>
                     <div className="text-[11px] text-stone/80">
+                      <span className={`mr-1.5 inline-flex items-center rounded-full px-2 py-0.5 text-[11px] font-semibold ${ORG_BROADCAST_STYLES[b.category]?.badge ?? ""}`}>
+                        {ORG_BROADCAST_STYLES[b.category]?.label ?? "Post"}
+                      </span>
+                      {b.pinned ? "📌 Pinned · " : ""}
                       {fmt(b.createdAt)} · {b.toEveryone ? "All VAs" : `${total} VA${total !== 1 ? "s" : ""}`}
                       {b.authorName ? ` · by ${b.authorName}` : ""}
                     </div>
@@ -279,9 +371,17 @@ export default function ClientBroadcastsPanel() {
                             </button>
                           </>
                         ) : (
-                          <button onClick={() => setConfirmDelete(b.id)} className={BTN_SECONDARY}>
-                            Delete
-                          </button>
+                          <>
+                            <button onClick={() => togglePin(b)} className={BTN_SECONDARY}>
+                              {b.pinned ? "Unpin" : "Pin"}
+                            </button>
+                            <button onClick={() => startEdit(b)} className={BTN_SECONDARY}>
+                              Edit
+                            </button>
+                            <button onClick={() => setConfirmDelete(b.id)} className={BTN_SECONDARY}>
+                              Delete
+                            </button>
+                          </>
                         )}
                       </div>
                     </div>

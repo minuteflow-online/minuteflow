@@ -2228,7 +2228,10 @@ export default function VaPortalPage() {
           <VAProfileTab profile={profile} onSaved={setProfile} />
         )}
         {activeTab === "onboarding" && (
-          <VaBroadcastsPortalTab category="onboarding" />
+          <>
+            <MyClientPosts kind="broadcasts" categories={["onboarding"]} />
+            <VaBroadcastsPortalTab category="onboarding" />
+          </>
         )}
         {activeTab === "sops" && (
           <>
@@ -2237,7 +2240,10 @@ export default function VaPortalPage() {
           </>
         )}
         {activeTab === "jobs" && (
-          <VaBroadcastsPortalTab category="job_posting" />
+          <>
+            <MyClientPosts kind="broadcasts" categories={["job_posting"]} />
+            <VaBroadcastsPortalTab category="job_posting" />
+          </>
         )}
         {activeTab === "requests" && currentUserId && (
           <>
@@ -2255,16 +2261,22 @@ export default function VaPortalPage() {
           </>
         )}
         {activeTab === "trainings" && (
-          <VaBroadcastsPortalTab category="training" />
+          <>
+            <MyClientPosts kind="broadcasts" categories={["training"]} />
+            <VaBroadcastsPortalTab category="training" />
+          </>
         )}
         {activeTab === "memos" && (
           <>
-            <MyClientPosts kind="broadcasts" />
+            <MyClientPosts kind="broadcasts" categories={["memo", "announcement"]} />
             <VaBroadcastsPortalTab category={["memo", "announcement"]} />
           </>
         )}
         {activeTab === "coaching_notes" && (
-          <VaBroadcastsPortalTab category="coaching_notes" />
+          <>
+            <MyClientPosts kind="broadcasts" categories={["coaching_notes"]} />
+            <VaBroadcastsPortalTab category="coaching_notes" />
+          </>
         )}
         {activeTab === "reviews" && (
           <ReviewsTab isAdmin={isAdmin} />

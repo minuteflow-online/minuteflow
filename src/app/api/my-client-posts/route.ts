@@ -34,8 +34,9 @@ export async function GET() {
     admin.from("organizations").select("id, name").in("id", orgIds),
     admin
       .from("org_broadcasts")
-      .select("id, organization_id, title, body, link, recipient_ids, created_at")
+      .select("id, organization_id, title, body, link, category, pinned, recipient_ids, created_at")
       .in("organization_id", orgIds)
+      .order("pinned", { ascending: false })
       .order("created_at", { ascending: false }),
     admin
       .from("org_resources")
@@ -65,6 +66,8 @@ export async function GET() {
       title: b.title,
       body: b.body,
       link: b.link,
+      category: b.category,
+      pinned: b.pinned,
       createdAt: b.created_at,
       acknowledged: readIds.has(b.id as string),
     })),
