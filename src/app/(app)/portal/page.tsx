@@ -2144,8 +2144,8 @@ export default function VaPortalPage() {
     requests: isAdmin ? "Review and respond to team requests" : "Submit and track your requests",
     paystubs: "Your payment history and paystub records",
     feedback: isAdmin ? "Review feedback from your team" : "Share feedback with the team",
-    trainings: "Training materials and resources from admin",
-    memos: "Memos from admin — team updates and announcements",
+    trainings: "Training materials and resources",
+    memos: "Team updates and announcements",
     coaching_notes: "Private communication and coaching from your supervisor",
     reviews: isAdmin ? "Manage performance reviews" : "Your performance reviews",
     tokens: isAdmin ? "Award tokens and rate performance" : "Your tokens and performance ratings",
@@ -2228,22 +2228,19 @@ export default function VaPortalPage() {
           <VAProfileTab profile={profile} onSaved={setProfile} />
         )}
         {activeTab === "onboarding" && (
-          <>
-            <MyClientPosts kind="broadcasts" categories={["onboarding"]} />
+          <MyClientPosts kind="broadcasts" categories={["onboarding"]}>
             <VaBroadcastsPortalTab category="onboarding" />
-          </>
+          </MyClientPosts>
         )}
         {activeTab === "sops" && (
-          <>
-            <MyClientPosts kind="resources" />
+          <MyClientPosts kind="resources">
             <ResourcesTab type="sop" label="SOPs" emptyLabel="SOPs" />
-          </>
+          </MyClientPosts>
         )}
         {activeTab === "jobs" && (
-          <>
-            <MyClientPosts kind="broadcasts" categories={["job_posting"]} />
+          <MyClientPosts kind="broadcasts" categories={["job_posting"]}>
             <VaBroadcastsPortalTab category="job_posting" />
-          </>
+          </MyClientPosts>
         )}
         {activeTab === "requests" && currentUserId && (
           <>
@@ -2261,22 +2258,19 @@ export default function VaPortalPage() {
           </>
         )}
         {activeTab === "trainings" && (
-          <>
-            <MyClientPosts kind="broadcasts" categories={["training"]} />
+          <MyClientPosts kind="broadcasts" categories={["training"]}>
             <VaBroadcastsPortalTab category="training" />
-          </>
+          </MyClientPosts>
         )}
         {activeTab === "memos" && (
-          <>
-            <MyClientPosts kind="broadcasts" categories={["memo", "announcement"]} />
+          <MyClientPosts kind="broadcasts" categories={["memo", "announcement"]}>
             <VaBroadcastsPortalTab category={["memo", "announcement"]} />
-          </>
+          </MyClientPosts>
         )}
         {activeTab === "coaching_notes" && (
-          <>
-            <MyClientPosts kind="broadcasts" categories={["coaching_notes"]} />
+          <MyClientPosts kind="broadcasts" categories={["coaching_notes"]}>
             <VaBroadcastsPortalTab category="coaching_notes" />
-          </>
+          </MyClientPosts>
         )}
         {activeTab === "reviews" && (
           <ReviewsTab isAdmin={isAdmin} />

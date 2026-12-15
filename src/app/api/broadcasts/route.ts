@@ -17,6 +17,7 @@ import {
   type RecipientRow,
 } from "@/lib/broadcasts";
 import { notifyVaPrivately } from "@/lib/vaNotify";
+import { serviceClient, vaBoardScope } from "@/lib/clientAdminAccess";
 import { describeEdit, logBroadcastEvent } from "@/lib/broadcastAudit";
 import { esc } from "@/lib/telegram";
 import { BROADCAST_EMAIL_TAG } from "@/lib/emailTags";
@@ -463,6 +464,12 @@ export async function GET(request: Request) {
     });
 
     return Response.json({ broadcasts: visible, viewer_id: user.id });
+  }
+
+  // One place at a time: while a VA works for a client, the agency's posts stay out
+  // of their Portal (they see that client's, from /api/my-client-posts).
+  if ((await vaBoardScope(serviceClient(), user.id)).clientOnly) {
+    return Response.json({ broadcasts: [] });
   }
 
   // VA: return published broadcasts AND scheduled broadcasts whose scheduled_at <= now
