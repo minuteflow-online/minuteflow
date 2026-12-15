@@ -11,6 +11,7 @@ import ClientOrgTasksPanel from "@/components/ClientOrgTasksPanel";
 import ClientAssignTaskPanel from "@/components/ClientAssignTaskPanel";
 import ClientBugReportsPanel from "@/components/ClientBugReportsPanel";
 import ClientBroadcastsPanel from "@/components/ClientBroadcastsPanel";
+import ClientResetVaPasswordPanel from "@/components/ClientResetVaPasswordPanel";
 import ClientResourcesPanel from "@/components/ClientResourcesPanel";
 import ClientVaRequestsPanel from "@/components/ClientVaRequestsPanel";
 import ClientVaFeedbackPanel from "@/components/ClientVaFeedbackPanel";
@@ -29,7 +30,7 @@ import { PhoneDrawerBackdrop, PhoneMenuButton, phoneDrawerClass } from "@/compon
  * routes.
  */
 
-type ClientAdminTab = "overview" | "screenshots" | "projects" | "billing" | "team" | "task_assignments" | "va_resources" | "va_feedback" | "va_requests" | "va_broadcasts" | "va_onboarding" | "bug_reports";
+type ClientAdminTab = "overview" | "screenshots" | "projects" | "billing" | "team" | "task_assignments" | "va_resources" | "va_feedback" | "va_requests" | "va_broadcasts" | "va_onboarding" | "bug_reports" | "reset_va_password";
 type Section = "admin" | "team";
 
 // Icons copied from the real Admin panel's SIDEBAR_TABS so the two match.
@@ -161,6 +162,17 @@ const TABS: Record<ClientAdminTab, { label: string; subtitle: string; icon: Reac
       </svg>
     ),
   },
+  reset_va_password: {
+    label: "Reset VA Password",
+    subtitle: "Email a VA you added a link to choose a new password",
+    icon: (
+      <svg className="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5">
+        <path d="M15 7a3 3 0 10-5.24 2H9a2 2 0 00-2 2v2h10v-2a2 2 0 00-2-2h-.76A2.99 2.99 0 0015 7z" />
+        <path d="M12 13v4" />
+        <path d="M10.5 15h3" />
+      </svg>
+    ),
+  },
 };
 
 type Group = { id: string; label?: string; tabs: ClientAdminTab[] };
@@ -172,7 +184,7 @@ const GROUPS: Record<Section, Group[]> = {
     { id: "work", label: "Work", tabs: ["projects"] },
     { id: "billing", label: "Billing", tabs: ["billing"] },
   ],
-  team: [{ id: "team", label: "Team", tabs: ["team", "task_assignments", "va_resources", "va_feedback", "va_requests", "va_broadcasts", "va_onboarding", "bug_reports"] }],
+  team: [{ id: "team", label: "Team", tabs: ["team", "task_assignments", "va_resources", "va_feedback", "va_requests", "va_broadcasts", "va_onboarding", "bug_reports", "reset_va_password"] }],
 };
 
 const SECTION_OF: Record<ClientAdminTab, Section> = {
@@ -188,6 +200,7 @@ const SECTION_OF: Record<ClientAdminTab, Section> = {
   va_broadcasts: "team",
   va_onboarding: "team",
   bug_reports: "team",
+  reset_va_password: "team",
 };
 
 const isClientAdminTab = (v: string | null): v is ClientAdminTab => !!v && v in SECTION_OF;
@@ -400,6 +413,7 @@ function ClientAdminPanel({ initialTab }: { initialTab: ClientAdminTab }) {
           {activeTab === "va_broadcasts" && <ClientBroadcastsPanel key={refreshKey} />}
           {activeTab === "va_onboarding" && <ClientBroadcastsPanel key={`onboarding-${refreshKey}`} categories={["onboarding"]} />}
           {activeTab === "bug_reports" && <ClientBugReportsPanel key={refreshKey} />}
+          {activeTab === "reset_va_password" && <ClientResetVaPasswordPanel key={refreshKey} />}
           {activeTab === "task_assignments" && (
             <div className="space-y-5">
               <ClientAssignTaskPanel onAssigned={() => setRefreshKey((k) => k + 1)} />
