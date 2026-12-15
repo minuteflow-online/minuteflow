@@ -54,12 +54,12 @@ export async function POST(request: Request) {
   if (!user?.email) return Response.json({ error: "Couldn't find that VA's login. Try again." }, { status: 503 });
   if (!user.email_confirmed_at) {
     return Response.json(
-      { error: "This VA hasn't confirmed their email yet. Use \"Resend confirmation\" on their row in Team Management." },
+      { error: "This VA hasn't confirmed their email yet. In Team Management, click their name, then \"Resend confirmation\"." },
       { status: 409 }
     );
   }
   if (user.recovery_sent_at && Date.now() - new Date(user.recovery_sent_at).getTime() < RESET_COOLDOWN_MS) {
-    return Response.json({ error: "A reset email was just sent. Give it a few minutes before sending another." }, { status: 429 });
+    return Response.json({ error: "A reset was just requested. Give it a few minutes before trying again." }, { status: 429 });
   }
 
   const { data: link, error } = await admin.auth.admin.generateLink({

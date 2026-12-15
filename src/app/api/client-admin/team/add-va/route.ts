@@ -143,7 +143,7 @@ export async function POST(request: Request) {
     console.error("add-va: confirmation email failed", sent?.status ?? "no response", await sent?.text().catch(() => ""));
     return Response.json({
       success: true,
-      warning: `${input.fullName} was added, but the confirmation email didn't send. Use "Resend confirmation" on their row in a few minutes.`,
+      warning: `${input.fullName} was added, but the confirmation email didn't send. In a few minutes, click their name in the list, then "Resend confirmation".`,
     });
   }
   return Response.json({ success: true, message: addedMessage(input.email) });
