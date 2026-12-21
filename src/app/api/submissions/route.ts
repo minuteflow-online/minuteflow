@@ -4,6 +4,8 @@ import { hasAdminPermission } from "@/lib/adminPermissions";
 import { canEmptySubmissionTrash, canReviewSubmissions } from "@/lib/submissions";
 import { isUnreadCandidate } from "@/lib/submissionUnread";
 import { placeShotsByWork } from "@/lib/submissionTime";
+import { inPlace, type StaffPlace } from "@/lib/workPlace";
+import { getStaffPlace } from "@/lib/workPlaceServer";
 
 const SUPABASE_URL = process.env.NEXT_PUBLIC_SUPABASE_URL!;
 const SUPABASE_SERVICE_ROLE_KEY = process.env.SUPABASE_SERVICE_ROLE_KEY!;
@@ -526,9 +528,10 @@ async function loadExpectedWork(
     scope: string | null;
     projectId: string | null;
     userId: string;
+    place: StaffPlace;
   }
 ): Promise<Array<Record<string, unknown>>> {
-  const { isAdminEquivalent, va, scope, projectId, userId } = opts;
+  const { isAdminEquivalent, va, scope, projectId, userId, place } = opts;
   const expected: Array<Record<string, unknown>> = [];
 
   // Statuses that mean the work is still owed. Anything submitted or
@@ -591,9 +594,10 @@ async function loadExpectedWork(
     );
   }
 
-  // Agency reviewers don't see a client org's owed work.
+  // Reviewers see the owed work of the place they're working in now
+  // ("Working for"): the agency's, or only that client team's.
   if (isAdminEquivalent) {
-    dueRows = dueRows.filter((t) => !(t as { organization_id?: string | null }).organization_id);
+    dueRows = dueRows.filter((t) => inPlace(place, (t as { organization_id?: string | null }).organization_id));
   }
 
   if (isAdminEquivalent && va && va !== "all") {
@@ -795,6 +799,9 @@ export async function GET(request: Request) {
   // instead of running one after another. On a workspace with a few hundred
   // submissions this was the actual source of "submissions takes a while to
   // load" — not any single slow query, but ~8 of them run in series.
+  // Where a reviewer is working now ("Working for") — decides whose work they see.
+  const placePromise = getStaffPlace(admin, user.id);
+  placePromise.catch(() => {});
   const profilePromise = Promise.resolve(
     supabase.from("profiles").select("role, department, admin_permissions").eq("id", user.id).single()
   );
@@ -802,13 +809,14 @@ export async function GET(request: Request) {
   // starts as soon as the profile is back and runs alongside the main query.
   const expectedPromise: Promise<Array<Record<string, unknown>>> = showTrash
     ? Promise.resolve([])
-    : profilePromise.then(({ data: p }) =>
+    : Promise.all([profilePromise, placePromise]).then(([{ data: p }, place]) =>
         loadExpectedWork(admin, {
           isAdminEquivalent: isAdminProfile(p),
           va,
           scope,
           projectId,
           userId: user.id,
+          place,
         })
       );
   // If the main query fails below we return early; don't leave this unhandled.
@@ -887,8 +895,9 @@ export async function GET(request: Request) {
         (r.assigned_tasks && myTaskIds.has(r.assigned_tasks.id))
     );
   } else {
-    // Agency reviewers: a client org's threads stay with that org.
-    rows = rows.filter((r) => !(r.assigned_tasks as { organization_id?: string | null } | null)?.organization_id);
+    // Reviewers: only the threads of the place they're working in now.
+    const place = await placePromise;
+    rows = rows.filter((r) => inPlace(place, (r.assigned_tasks as { organization_id?: string | null } | null)?.organization_id));
   }
   if (isAdminEquivalent && va && va !== "all") {
     // Previously a query-side .eq(), which needed `profile` before the query

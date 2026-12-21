@@ -64,25 +64,21 @@ export async function fetchScreenshotCountsInRange(
   supabase: SupabaseBrowserClient,
   startIso: string,
   endIso: string,
-  userIds: string[]
+  userIds: string[],
+  /** Only screenshots taken on these logs — a client team's, when working for one. Omit for no log filter. */
+  logIds?: number[]
 ): Promise<ScreenshotCountsByUser> {
   const ids = Array.from(new Set(userIds));
-
-  const [totalRes, ...userResults] = await Promise.all([
-    supabase
+  const counted = () => {
+    const q = supabase
       .from("task_screenshots")
       .select("id", { count: "exact", head: true })
       .gte("created_at", startIso)
-      .lte("created_at", endIso),
-    ...ids.map((uid) =>
-      supabase
-        .from("task_screenshots")
-        .select("id", { count: "exact", head: true })
-        .eq("user_id", uid)
-        .gte("created_at", startIso)
-        .lte("created_at", endIso)
-    ),
-  ]);
+      .lte("created_at", endIso);
+    return logIds ? q.in("log_id", logIds) : q;
+  };
+
+  const [totalRes, ...userResults] = await Promise.all([counted(), ...ids.map((uid) => counted().eq("user_id", uid))]);
 
   const byUser: Record<string, number> = {};
   ids.forEach((uid, i) => {

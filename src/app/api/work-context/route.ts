@@ -1,6 +1,7 @@
 import { createClient } from "@/lib/supabase/server";
 import { serviceClient } from "@/lib/clientAdminAccess";
 import { getWorkContext } from "@/lib/workContext";
+import { getStaffPlace, placePeopleIds } from "@/lib/workPlaceServer";
 
 export const dynamic = "force-dynamic";
 
@@ -19,11 +20,18 @@ async function caller(request: Request): Promise<{ userId: string } | Response> 
   return { userId: user.id };
 }
 
-/** GET /api/work-context — where the caller is working now and where else they can switch to. */
+/**
+ * GET /api/work-context — where the caller is working now and where else they
+ * can switch to. Also `place` (the filter staff screens apply, see
+ * workPlace.ts) and `peopleIds` (that client team's active members, or null
+ * at the agency), so a screen gets everything it needs in one call.
+ */
 export async function GET(request: Request) {
   const who = await caller(request);
   if (who instanceof Response) return who;
-  return Response.json(await getWorkContext(serviceClient(), who.userId));
+  const admin = serviceClient();
+  const [ctx, place] = await Promise.all([getWorkContext(admin, who.userId), getStaffPlace(admin, who.userId)]);
+  return Response.json({ ...ctx, place, peopleIds: await placePeopleIds(admin, place) });
 }
 
 /**

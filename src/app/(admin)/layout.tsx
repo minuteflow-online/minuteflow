@@ -4,6 +4,8 @@ import TopNav from "@/components/TopNav";
 import type { UserRole } from "@/types/database";
 import { hasAdminPanelAccess } from "@/lib/financialAccess";
 import { ToastProvider } from "@/contexts/ToastProvider";
+import { serviceClient } from "@/lib/clientAdminAccess";
+import { getStaffPlace } from "@/lib/workPlaceServer";
 
 export default async function AdminLayout({
   children,
@@ -34,6 +36,12 @@ export default async function AdminLayout({
   const hasAnyAdminPermission = (profile?.admin_permissions?.length ?? 0) > 0;
   if (!profile || (!hasAdminPanelAccess(profile) && !hasAnyAdminPermission)) {
     redirect("/dashboard");
+  }
+
+  // Admin is the agency's. Working for a client team ("Working for"), staff
+  // switch back to the agency first — the client's own login runs its admin.
+  if (!(await getStaffPlace(serviceClient(), user.id)).agency) {
+    redirect("/dashboard?agencyOnly=admin");
   }
 
   const fullName =

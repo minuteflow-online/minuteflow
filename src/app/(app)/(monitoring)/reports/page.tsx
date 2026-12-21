@@ -22,6 +22,8 @@ import { isLate } from "@/lib/onTime";
 import { shiftHoursFromProfile, workDaysFromProfile } from "@/lib/budget";
 import { isBreakLike } from "@/lib/awayCategories";
 import { shownInFilters } from "@/lib/filterVisibility";
+import { useWorkPlace } from "@/hooks/useWorkPlace";
+import { filterToPlace, inPlace, peopleInPlace } from "@/lib/workPlace";
 
 /* ── Types ────────────────────────────────────────────────── */
 
@@ -231,6 +233,9 @@ export default function ReportsPage() {
   const [submissionPage, setSubmissionPage] = useState<Record<string, number>>({});
   const [reportTab] = useUrlTab<"overview" | "progress">("tab", "overview", ["overview", "progress"]);
   const [compLogs, setCompLogs] = useState<TimeLog[]>([]);
+  // Only the place they're working in now ("Working for"): the agency's
+  // people and logs, or just that client team's.
+  const workPlace = useWorkPlace();
 
   /* ── Fetch org timezone on mount ────────────────────────── */
 
@@ -355,6 +360,9 @@ export default function ReportsPage() {
       setLoading(false);
       return;
     }
+    // Wait for the place, so another place's data never flashes up.
+    if (!workPlace.ready) return;
+    const { place, peopleIds } = workPlace;
     setLoading(true);
     try {
       const supabase = createClient();
@@ -378,18 +386,28 @@ export default function ReportsPage() {
       // scoped per user — counting is fast even over a year of data; paging through
       // every row just to count them is what made wide ranges slow to load.
       const profilesRes = await supabase.from("profiles").select("*");
-      const allProfiles = (profilesRes.data ?? []) as Profile[];
+      const allProfiles = peopleInPlace((profilesRes.data ?? []) as Profile[], place, peopleIds);
       const profileIds = allProfiles.map((p) => p.id);
 
-      const [logsRes, screenshotCountsRes, submissionsRes] = await Promise.all([
-        supabase
-          .from("time_logs")
-          .select("*")
+      const logsPromise = Promise.resolve(
+        filterToPlace(supabase.from("time_logs").select("*"), place)
           .is("deleted_at", null)
           .gte("session_date", toLocalDate(qStart, tz))
           .lte("session_date", toLocalDate(qEnd, tz))
-          .order("start_time", { ascending: true }),
-        fetchScreenshotCountsInRange(supabase, qStart, qEnd, profileIds),
+          .order("start_time", { ascending: true })
+      );
+      // On a client team a person may also have agency screenshots — count
+      // only the ones taken on that team's logs.
+      const countsPromise =
+        place && !place.agency
+          ? logsPromise.then((r) =>
+              fetchScreenshotCountsInRange(supabase, qStart, qEnd, profileIds, ((r.data ?? []) as TimeLog[]).map((l) => l.id))
+            )
+          : fetchScreenshotCountsInRange(supabase, qStart, qEnd, profileIds);
+
+      const [logsRes, screenshotCountsRes, submissionsRes] = await Promise.all([
+        logsPromise,
+        countsPromise,
         supabase
           .from("task_submissions")
           .select("id, assigned_task_id, user_id, created_at")
@@ -407,7 +425,6 @@ export default function ReportsPage() {
       // drill-down needs; fetched by id so the query stays scoped to the
       // submissions actually in range.
       const subRows = (submissionsRes.data ?? []) as SubmissionRow[];
-      setSubmissions(subRows);
       const taskIds = Array.from(
         new Set(subRows.map((s) => s.assigned_task_id).filter((id): id is number => id != null))
       );
@@ -415,7 +432,7 @@ export default function ReportsPage() {
         const [{ data: taskRows }, { data: revisionRows }] = await Promise.all([
           supabase
             .from("assigned_tasks")
-            .select("id, task_name, account, due_date, due_time, end_date, end_time, revision_count")
+            .select("id, organization_id, task_name, account, due_date, due_time, end_date, end_time, revision_count")
             .in("id", taskIds),
           // Every revision that moved a deadline for these tasks, regardless
           // of when the revision itself was issued — the On-Time report
@@ -428,9 +445,18 @@ export default function ReportsPage() {
             .in("assigned_task_id", taskIds)
             .not("due_at", "is", null),
         ]);
-        setAssignedTasks((taskRows ?? []) as AssignedTaskRow[]);
+        // Only the submissions on the current place's tasks.
+        const placeTasks = ((taskRows ?? []) as Array<AssignedTaskRow & { organization_id?: string | null }>).filter((t) =>
+          inPlace(place, t.organization_id)
+        );
+        const placeTaskIds = new Set(placeTasks.map((t) => t.id));
+        setSubmissions(
+          subRows.filter((s) => (s.assigned_task_id == null ? inPlace(place, null) : placeTaskIds.has(s.assigned_task_id)))
+        );
+        setAssignedTasks(placeTasks);
         setRevisionDeadlines((revisionRows ?? []) as RevisionDeadlineRow[]);
       } else {
+        setSubmissions(subRows.filter(() => inPlace(place, null)));
         setAssignedTasks([]);
         setRevisionDeadlines([]);
       }
@@ -440,18 +466,16 @@ export default function ReportsPage() {
     } finally {
       setLoading(false);
     }
-  }, [toLocalDate]);
+  }, [toLocalDate, workPlace]);
 
   /* ── Fetch comparison data (previous period) ────────────── */
   // sessionStart / sessionEnd are already YYYY-MM-DD strings — no timezone conversion needed.
 
   const fetchCompData = useCallback(async (sessionStart: string, sessionEnd: string) => {
-    if (!sessionStart || !sessionEnd) return;
+    if (!sessionStart || !sessionEnd || !workPlace.ready) return;
     try {
       const supabase = createClient();
-      const { data } = await supabase
-        .from("time_logs")
-        .select("*")
+      const { data } = await filterToPlace(supabase.from("time_logs").select("*"), workPlace.place)
         .is("deleted_at", null)
         .gte("session_date", sessionStart)
         .lte("session_date", sessionEnd);
@@ -459,7 +483,7 @@ export default function ReportsPage() {
     } catch (err) {
       console.error("Comparison fetch error:", err);
     }
-  }, []);
+  }, [workPlace]);
 
   /* ── Auto-fetch when startISO/endISO change (for non-custom ranges) ── */
 
@@ -2388,8 +2412,10 @@ function VAProgressBar({
   const [pct, setPct] = useState<number | null>(null);
   const [label, setLabel] = useState<"Ahead" | "On Track" | "Behind" | null>(null);
   const [loading, setLoading] = useState(true);
+  const workPlace = useWorkPlace();
 
   useEffect(() => {
+    if (!workPlace.ready) return;
     let cancelled = false;
     (async () => {
       setLoading(true);
@@ -2397,15 +2423,16 @@ function VAProgressBar({
       const endDate = new Date(endISO).toLocaleDateString("en-CA", { timeZone: orgTimezone });
 
       const [plannedRes, assigneesRes] = await Promise.all([
-        supabase
-          .from("planned_tasks")
-          .select("completed,plan_date")
+        // Only the current place's plans and tasks ("Working for").
+        filterToPlace(supabase.from("planned_tasks").select("completed,plan_date"), workPlace.place)
           .eq("user_id", vaId)
           .gte("plan_date", startDate)
           .lte("plan_date", endDate),
-        supabase
-          .from("assigned_task_assignees")
-          .select("status,assigned_at")
+        filterToPlace(
+          supabase.from("assigned_task_assignees").select("status,assigned_at,assigned_tasks!inner(organization_id)"),
+          workPlace.place,
+          "assigned_tasks.organization_id"
+        )
           .eq("va_id", vaId)
           .gte("assigned_at", startISO)
           .lte("assigned_at", endISO),
@@ -2427,7 +2454,7 @@ function VAProgressBar({
     return () => {
       cancelled = true;
     };
-  }, [vaId, startISO, endISO, orgTimezone, supabase]);
+  }, [vaId, startISO, endISO, orgTimezone, supabase, workPlace]);
 
   if (loading) return <div className="h-5 animate-pulse rounded-full bg-parchment" />;
 

@@ -1,5 +1,7 @@
 import { createClient as createAdminClient } from "@supabase/supabase-js";
 import { createClient } from "@/lib/supabase/server";
+import { filterToPlace } from "@/lib/workPlace";
+import { getStaffPlace } from "@/lib/workPlaceServer";
 import { isDateInSpan, orgDateOf, addDaysToDateStr } from "@/lib/taskSchedule";
 import { shiftHoursFromProfile } from "@/lib/budget";
 
@@ -117,6 +119,11 @@ export async function GET(request: Request) {
     { auth: { autoRefreshToken: false, persistSession: false } }
   );
 
+  // The place they're working in now ("Working for"). Accounts and Output
+  // Based work are agency things; on a client team only that team's tasks
+  // and logs count, and no agency account budgets show.
+  const place = await getStaffPlace(admin, user.id);
+
   const [
     { data: accounts, error: accError },
     { data: assigned, error: assignedError },
@@ -135,9 +142,9 @@ export async function GET(request: Request) {
     // falls in range" as a Postgrest filter is easy to get subtly wrong. At
     // ~1,500 non-deleted rows org-wide this is cheap enough to just pull and
     // bucket client-side.
-    admin
+    filterToPlace(admin
       .from("assigned_tasks")
-      .select("account, start_date, end_date, due_date, start_time, end_time, planned_minutes, assigned_task_assignees(va_id)")
+      .select("account, start_date, end_date, due_date, start_time, end_time, planned_minutes, assigned_task_assignees(va_id)"), place)
       .is("deleted_at", null)
       .not("account", "is", null),
     admin
@@ -150,9 +157,9 @@ export async function GET(request: Request) {
       .select("id, full_name, username, shift_hours, shift_start, shift_end, weekly_budget_limit, monthly_budget_limit"),
     // Actual worked time — unlike the two tables above, time_logs is genuinely
     // large org-wide, so this one IS date-bounded in the query itself.
-    admin
+    filterToPlace(admin
       .from("time_logs")
-      .select("account, user_id, session_date, duration_ms")
+      .select("account, user_id, session_date, duration_ms"), place)
       .is("deleted_at", null)
       .not("account", "is", null)
       .gte("session_date", actualRangeStart)
@@ -274,7 +281,7 @@ export async function GET(request: Request) {
   }
 
   if (!excludeOutputBased) {
-    for (const t of fixed ?? []) {
+    for (const t of place.agency ? fixed ?? [] : []) {
       const minutesPerOccurrence = t.planned_minutes ?? 0;
       // Fixed-pay tasks carry no start_time/end_time, so this is always the
       // duration-only path — same per-day billing rule as assigned_tasks' span case.
@@ -312,7 +319,7 @@ export async function GET(request: Request) {
     monthly_actual: Math.round(b.monthly),
   });
 
-  const result = (accounts ?? []).map((a) => {
+  const result = (place.agency ? accounts ?? [] : []).map((a) => {
     const used = round(totals.get(a.name) ?? emptyBucket());
     const usedActual = roundActual(actualTotals.get(a.name) ?? emptyBucket());
     const vaMap = byVa.get(a.name);

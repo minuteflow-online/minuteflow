@@ -46,6 +46,8 @@ import { clockInBlockedReason, isWindowsBrowser, windowsWebBlockedReason } from 
 import { cappedCloseTime } from "@/lib/cappedCloseTime";
 import { shownInFilters } from "@/lib/filterVisibility";
 import { fetchClientOnlyVas } from "@/lib/clientOnlyVas";
+import { loadWorkPlace } from "@/hooks/useWorkPlace";
+import { filterToPlace, peopleInPlace, sessionForPlace } from "@/lib/workPlace";
 
 type DashboardTaskFormData = TaskFormData & { _skipClockIn?: boolean; _assignedTaskId?: number; _todoLabel?: string; _noSwitchConfirm?: boolean };
 
@@ -679,15 +681,18 @@ export default function DashboardPage() {
       setLoading(true);
       try {
 
+      // Your Team and the Activity Log show only the place this person is
+      // working in now ("Working for"): the agency's, or that client team's.
+      const { place, peopleIds } = await loadWorkPlace();
+      const onClientTeam = Boolean(place && !place.agency);
+
       const [profileRes, sessionRes, allProfilesRes, allSessionsRes, logsRes] =
         await Promise.all([
           supabase.from("profiles").select("*").eq("id", userId!).single(),
           supabase.from("sessions").select("*").eq("user_id", userId!).maybeSingle(),
           supabase.from("profiles").select("*"),
           supabase.from("sessions").select("*"),
-          supabase
-            .from("time_logs")
-            .select("*")
+          filterToPlace(supabase.from("time_logs").select("*"), place)
             .gte("start_time", activityLogFloorIso())
             .order("start_time", { ascending: false }),
         ]);
@@ -720,12 +725,14 @@ export default function DashboardPage() {
       // Team members (filter out inactive VAs)
       if (allProfilesRes.data && allSessionsRes.data) {
         const sessionsMap = new Map<string, Session>();
+        // Someone working for another place right now isn't working here.
         (allSessionsRes.data as Session[]).forEach((s) =>
-          sessionsMap.set(s.user_id, s)
+          sessionsMap.set(s.user_id, sessionForPlace(s, place))
         );
-        // Client-only VAs work for a client team, not the agency.
-        const { ids: clientOnlyIds } = await fetchClientOnlyVas();
-        const members = (allProfilesRes.data as Profile[])
+        // Client-only VAs work for a client team, not the agency. On a client
+        // team it's that team's members instead (client-only VAs included).
+        const { ids: clientOnlyIds } = onClientTeam ? { ids: new Set<string>() } : await fetchClientOnlyVas();
+        const members = peopleInPlace(allProfilesRes.data as Profile[], place, peopleIds)
           // A client isn't a team member — without this, every client who
           // signs up would show up mixed into the internal staff roster.
           .filter((p) => p.is_active !== false && p.role !== "client" && !clientOnlyIds.has(p.id))

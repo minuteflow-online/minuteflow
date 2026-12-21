@@ -25,6 +25,8 @@ import { useRevisionByLogId } from "@/hooks/useRevisionByLogId";
 import { shownInFilters } from "@/lib/filterVisibility";
 import { withPayRates } from "@/lib/profilePayRate";
 import { fetchClientOnlyVas } from "@/lib/clientOnlyVas";
+import { useWorkPlace } from "@/hooks/useWorkPlace";
+import { filterToPlace, peopleInPlace, sessionForPlace } from "@/lib/workPlace";
 
 /* ── Types ────────────────────────────────────────────────── */
 
@@ -328,8 +330,14 @@ export default function TeamPage() {
   }, [datePreset, customStart, customEnd, singleDay, orgTimezone]);
 
   const isToday = datePreset === "today";
+  // Only the place they're working in now ("Working for"): the agency's team,
+  // or just that client team's members and work.
+  const workPlace = useWorkPlace();
 
   const fetchTeamData = useCallback(async () => {
+    if (!workPlace.ready) return;
+    const { place, peopleIds } = workPlace;
+    const onClientTeam = Boolean(place && !place.agency);
     const supabase = createClient();
 
     const startISO = rangeStart.toISOString();
@@ -343,9 +351,7 @@ export default function TeamPage() {
       await Promise.all([
         supabase.from("profiles").select("*"),
         supabase.from("sessions").select("*"),
-        supabase
-          .from("time_logs")
-          .select("*")
+        filterToPlace(supabase.from("time_logs").select("*"), place)
           .gte("session_date", moodStart)
           .lte("session_date", moodEnd)
           .is("deleted_at", null),
@@ -400,11 +406,19 @@ export default function TeamPage() {
     // A client isn't a team member — without this, every client who signs up
     // would show up mixed into the internal staff roster.
     // Nor is a client-only VA (joined through a client's invite; works for that team).
-    const { ids: clientOnlyIds } = await fetchClientOnlyVas();
-    const profiles = allProfiles.filter((p) => p.is_active !== false && p.role !== "client" && !clientOnlyIds.has(p.id));
-    const sessions = (sessionsRes.data ?? []) as Session[];
+    // On a client team it's that team's members instead (client-only VAs included).
+    const { ids: clientOnlyIds } = onClientTeam ? { ids: new Set<string>() } : await fetchClientOnlyVas();
+    const profiles = peopleInPlace(allProfiles, place, peopleIds).filter(
+      (p) => p.is_active !== false && p.role !== "client" && !clientOnlyIds.has(p.id)
+    );
+    // Someone working for another place right now isn't working here.
+    const sessions = ((sessionsRes.data ?? []) as Session[]).map((s) => sessionForPlace(s, place));
     const logs = (logsRes.data ?? []) as TimeLog[];
-    const screenshots = (screenshotsRes.data ?? []) as TaskScreenshot[];
+    // On a client team, only screenshots taken on that team's logs.
+    const placeLogIds = new Set(logs.map((l) => l.id));
+    const screenshots = ((screenshotsRes.data ?? []) as TaskScreenshot[]).filter(
+      (s) => !onClientTeam || (s.log_id != null && placeLogIds.has(s.log_id))
+    );
 
     // Build mood lookup: { userId: { "YYYY-MM-DD": mood } }
     const moodLookup: Record<string, Record<string, string>> = {};
@@ -459,7 +473,8 @@ export default function TeamPage() {
       claimed_by: string;
       paid_manually: boolean | null;
     };
-    const fixedPayTaskRows = (fixedPayTasksRes.data ?? []) as FixedPayTaskRow[];
+    // Output Based work is the agency's.
+    const fixedPayTaskRows = (onClientTeam ? [] : fixedPayTasksRes.data ?? []) as FixedPayTaskRow[];
 
     // Live-status overlay: fixed_pay_tasks.status is never rewritten for the
     // "reviewing"/"approved" transitions (see fixedPayTaskSync.ts), so a task
@@ -599,7 +614,7 @@ export default function TeamPage() {
 
     setMembers(teamMembers);
     setLoading(false);
-  }, [rangeStart, rangeEnd]);
+  }, [rangeStart, rangeEnd, workPlace]);
 
   useEffect(() => {
     setLoading(true);

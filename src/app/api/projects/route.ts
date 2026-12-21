@@ -1,6 +1,8 @@
 import { createClient } from "@/lib/supabase/server";
 import { hasBroadAdminAccess } from "@/lib/financialAccess";
 import { createClient as createAdminClient } from "@supabase/supabase-js";
+import { filterToPlace } from "@/lib/workPlace";
+import { getStaffPlace } from "@/lib/workPlaceServer";
 
 export const dynamic = "force-dynamic";
 
@@ -133,12 +135,10 @@ export async function GET(request: Request) {
     }
 
     if (isAdmin) {
-      // The agency's own projects — a client org's projects belong to that
-      // client and stay out of agency lists.
-      let query = supabase
-        .from("projects")
-        .select("*")
-        .is("organization_id", null)
+      // The projects of the place they're working in now ("Working for"):
+      // the agency's own, or only that client team's — never mixed.
+      const place = await getStaffPlace(serviceClient(), user.id);
+      let query = filterToPlace(supabase.from("projects").select("*"), place)
         .order("sort_order", { ascending: true, nullsFirst: false })
         .order("created_at", { ascending: false });
       if (kind) query = query.eq("kind", kind);
@@ -173,8 +173,9 @@ export async function GET(request: Request) {
   const auth = await requireAdmin();
   if ("error" in auth) return auth.error;
 
-  // Agency projects only — see the admin branch of ?mine above.
-  let query = supabase.from("projects").select("*").is("organization_id", null).order("created_at", { ascending: false });
+  // The current place's projects only — see the admin branch of ?mine above.
+  const place = await getStaffPlace(serviceClient(), auth.user.id);
+  let query = filterToPlace(supabase.from("projects").select("*"), place).order("created_at", { ascending: false });
   if (kind) query = query.eq("kind", kind);
   const { data, error } = await query;
   if (error) return Response.json({ error: error.message }, { status: 500 });
