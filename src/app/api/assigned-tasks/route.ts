@@ -1,4 +1,6 @@
 import { vaBoardScope } from "@/lib/clientAdminAccess";
+import { filterToPlace } from "@/lib/workPlace";
+import { getStaffPlace } from "@/lib/workPlaceServer";
 import { createClient } from "@/lib/supabase/server";
 import { notifyTaskAssigned } from "@/lib/taskAssigned";
 import { createClient as createAdminClient } from "@supabase/supabase-js";
@@ -395,8 +397,9 @@ export async function GET(request: Request) {
       .select(taskSelect)
       .order("created_at", { ascending: false });
     if (!isPermitted && clientOrgId) query = query.eq("organization_id", clientOrgId);
-    // Agency staff: agency tasks only — client org work never mixes in.
-    else query = query.is("organization_id", null);
+    // Agency staff: the place they're working in now ("Working for") —
+    // agency tasks at the agency, only that client's tasks on a client team.
+    else query = filterToPlace(query, await getStaffPlace(serviceRoleClient, user.id));
 
     if (projectIdList && projectIdList.length > 0) {
       query = query.in("project_id", projectIdList);

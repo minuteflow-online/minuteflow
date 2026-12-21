@@ -6,6 +6,10 @@ import { ScreenCaptureProvider } from "@/contexts/ScreenCaptureProvider";
 import { SessionProvider } from "@/contexts/SessionContext";
 import { ToastProvider } from "@/contexts/ToastProvider";
 import type { UserRole } from "@/types/database";
+import AgencyOnlyNotice from "@/components/AgencyOnlyNotice";
+import { serviceClient } from "@/lib/clientAdminAccess";
+import { hasBroadAdminAccess } from "@/lib/financialAccess";
+import { getStaffPlace } from "@/lib/workPlaceServer";
 
 export default async function AppLayout({
   children,
@@ -48,9 +52,15 @@ export default async function AppLayout({
     redirect("/client");
   }
 
+  // Admin is the agency's: hidden while working for a client team ("Working
+  // for"). Only looked up for people who'd otherwise see the Admin tab.
+  const mayUseAdmin = hasBroadAdminAccess(profile) || (profile?.admin_permissions?.length ?? 0) > 0;
+  const adminLocked = mayUseAdmin && !(await getStaffPlace(serviceClient(), user.id)).agency;
+
   return (
     <ToastProvider>
-      <TopNav user={{ id: user.id, full_name: fullName, role, department: profile?.department, admin_permissions: profile?.admin_permissions, avatar_url: profile?.avatar_url }} />
+      <AgencyOnlyNotice />
+      <TopNav adminLocked={adminLocked} user={{ id: user.id, full_name: fullName, role, department: profile?.department, admin_permissions: profile?.admin_permissions, avatar_url: profile?.avatar_url }} />
       <ScreenCaptureProvider>
         <SceAlertBanner />
         <SessionProvider initialUserId={user.id} initialOrgTimezone={orgSettings?.timezone ?? undefined}>

@@ -51,6 +51,8 @@ type TopNavProps = {
     admin_permissions?: string[] | null;
     avatar_url?: string | null;
   };
+  /** Working for a client team ("Working for"): Admin is agency-only, so its tab hides. */
+  adminLocked?: boolean;
 };
 
 function Clock() {
@@ -121,7 +123,7 @@ function DoorIcon({ className }: { className?: string }) {
   );
 }
 
-export default function TopNav({ user }: TopNavProps) {
+export default function TopNav({ user, adminLocked = false }: TopNavProps) {
   const pathname = usePathname();
   const supabase = createClient();
 
@@ -198,7 +200,7 @@ export default function TopNav({ user }: TopNavProps) {
   // to be role-gated here (Team) moved under Monitoring's own sub-nav, which
   // does its own role check (see (monitoring)/layout.tsx).
   const navItems = allNavItems;
-  const showAdminLink = hasBroadAdminAccess(user) || (user.admin_permissions?.length ?? 0) > 0;
+  const showAdminLink = !adminLocked && (hasBroadAdminAccess(user) || (user.admin_permissions?.length ?? 0) > 0);
   // Phones get the links in a menu (MobileNavMenu); the switcher moves in there
   // too, and must exist only once since it keeps its own state.
   const isPhone = useIsPhone();

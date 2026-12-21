@@ -1,6 +1,7 @@
 import { createClient } from "@/lib/supabase/server";
 import { hasBroadAdminAccess } from "@/lib/financialAccess";
 import { requireClientOrgVaIds, isResponse, serviceClient } from "@/lib/clientAdminAccess";
+import { getStaffPlace, placePeopleIds } from "@/lib/workPlaceServer";
 
 export const dynamic = "force-dynamic";
 
@@ -37,6 +38,10 @@ export async function GET(request: Request) {
 
   const includeAll = new URL(request.url).searchParams.get("all") === "true";
 
+  // Working for a client team ("Working for"): only that team's members.
+  const admin = serviceClient();
+  const teamIds = await placePeopleIds(admin, await getStaffPlace(admin, user.id));
+
   const { data: members, error } = await supabase
     .from("profiles")
     // Shift fields ride along so the Calendar can show a day's remaining budget
@@ -47,9 +52,10 @@ export async function GET(request: Request) {
 
   if (error) return Response.json({ error: error.message }, { status: 500 });
 
+  const inTeam = (members || []).filter((member) => !teamIds || teamIds.includes(member.id));
   const filteredMembers = includeAll
-    ? (members || [])
-    : (members || []).filter((member) => member.role === "va" || hasBroadAdminAccess(member));
+    ? inTeam
+    : inTeam.filter((member) => member.role === "va" || hasBroadAdminAccess(member));
 
   return Response.json({ members: filteredMembers });
 }

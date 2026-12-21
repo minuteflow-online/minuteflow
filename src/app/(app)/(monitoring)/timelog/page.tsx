@@ -27,6 +27,8 @@ import {
   screenshotCaptureTime,
 } from "@/lib/utils";
 import ClientBadge from "@/components/ClientBadge";
+import { useWorkPlace } from "@/hooks/useWorkPlace";
+import { filterToPlace, peopleInPlace } from "@/lib/workPlace";
 
 /* ── Types ────────────────────────────────────────────────── */
 
@@ -275,6 +277,13 @@ export default function TimeLogPage() {
   const [department, setDepartment] = useState<string | null>(null);
   const isITStaff = department?.trim().toUpperCase() === "IT";
   const isAdminOrManager = hasBroadAdminAccess({ role }) || isITStaff;
+  // Only the place they're working in now ("Working for"): agency logs at
+  // the agency, only that client team's logs and people on a client team.
+  const workPlace = useWorkPlace();
+  const placeProfiles = useMemo(
+    () => peopleInPlace(profiles, workPlace.place, workPlace.peopleIds),
+    [profiles, workPlace]
+  );
   // Coordinator sees every VA's time entries (rides on isAdminOrManager above)
   // but is view-only here — no editing, creating, or CSV-uploading entries.
   const canEditTimeLogs = isAdminOrManager && role !== "coordinator";
@@ -385,7 +394,7 @@ export default function TimeLogPage() {
     // Wait until we know who's signed in — a VA's query filters on their own
     // id, and running it first sent user_id=eq.(blank), which the database
     // rejects (400). The effect below re-runs once the id arrives.
-    if (!currentUserId) return;
+    if (!currentUserId || !workPlace.ready) return;
     setLoading(true);
     const supabase = createClient();
 
@@ -399,9 +408,7 @@ export default function TimeLogPage() {
       fetchTo = dayStrs[6];
     }
 
-    let query = supabase
-      .from("time_logs")
-      .select("*")
+    let query = filterToPlace(supabase.from("time_logs").select("*"), workPlace.place)
       .is("deleted_at", null)
       .gte("session_date", fetchFrom)
       .lte("session_date", fetchTo)
@@ -472,7 +479,7 @@ export default function TimeLogPage() {
     }
 
     setLoading(false);
-  }, [viewMode, anchorDate, rangeStart, rangeEnd, fromDay, toDay, isAdminOrManager, selectedVA, currentUserId]);
+  }, [viewMode, anchorDate, rangeStart, rangeEnd, fromDay, toDay, isAdminOrManager, selectedVA, currentUserId, workPlace]);
 
   useEffect(() => {
     fetchLogs();
@@ -483,9 +490,7 @@ export default function TimeLogPage() {
   const fetchTrash = useCallback(async () => {
     setTrashLoading(true);
     const supabase = createClient();
-    let query = supabase
-      .from("time_logs")
-      .select("*")
+    let query = filterToPlace(supabase.from("time_logs").select("*"), workPlace.place)
       .not("deleted_at", "is", null)
       .order("deleted_at", { ascending: false });
 
@@ -498,7 +503,7 @@ export default function TimeLogPage() {
     const { data } = await query;
     setTrashedLogs((data ?? []) as TimeLog[]);
     setTrashLoading(false);
-  }, [isAdminOrManager, selectedVA, currentUserId]);
+  }, [isAdminOrManager, selectedVA, currentUserId, workPlace]);
 
   useEffect(() => {
     if (showTrash) fetchTrash();
@@ -1052,7 +1057,7 @@ export default function TimeLogPage() {
               className="rounded-lg border border-sand bg-white px-3 py-2 text-[13px] text-espresso outline-none transition-colors focus:border-terracotta"
             >
               <option value="">All VAs</option>
-              {profiles.filter((p) => p.is_active !== false && shownInFilters(p)).map((p) => (
+              {placeProfiles.filter((p) => p.is_active !== false && shownInFilters(p)).map((p) => (
                 <option key={p.id} value={p.id}>
                   {p.full_name}
                 </option>

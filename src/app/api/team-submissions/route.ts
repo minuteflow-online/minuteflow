@@ -2,6 +2,8 @@ import { createClient } from "@/lib/supabase/server";
 import { createClient as createAdminClient } from "@supabase/supabase-js";
 import { hasAdminPermission } from "@/lib/adminPermissions";
 import { computeSubmissionRounds } from "@/lib/submissionRounds";
+import { inPlace } from "@/lib/workPlace";
+import { getStaffPlace } from "@/lib/workPlaceServer";
 
 const SUPABASE_URL = process.env.NEXT_PUBLIC_SUPABASE_URL!;
 const SUPABASE_SERVICE_ROLE_KEY = process.env.SUPABASE_SERVICE_ROLE_KEY!;
@@ -106,11 +108,11 @@ export async function GET(request: Request) {
 
   if (taskIds.length === 0) return Response.json({ byUser: {}, timezone });
 
-  const [taskRes, logRes] = await Promise.all([
+  const [taskRes, logRes, place] = await Promise.all([
     admin
       .from("assigned_tasks")
       .select(
-        "id, task_name, task_detail, account, review_required, fixed_pay_task_id, start_time, end_time, planned_minutes"
+        "id, organization_id, task_name, task_detail, account, review_required, fixed_pay_task_id, start_time, end_time, planned_minutes"
       )
       .in("id", taskIds)
       .limit(20000),
@@ -123,10 +125,13 @@ export async function GET(request: Request) {
       .in("assigned_task_id", taskIds)
       .is("deleted_at", null)
       .limit(50000),
+    // Only the work of the place the viewer is working in now ("Working for").
+    getStaffPlace(admin, user.id),
   ]);
 
   type TaskRow = {
     id: number;
+    organization_id: string | null;
     task_name: string | null;
     task_detail: string | null;
     account: string | null;
@@ -179,6 +184,7 @@ export async function GET(request: Request) {
 
   for (const [taskId, taskSubmissions] of submissionsByTask) {
     const task = tasks.get(taskId);
+    if (!inPlace(place, task?.organization_id)) continue;
     const results = computeSubmissionRounds({
       submissions: taskSubmissions.map((s) => ({ id: s.id, created_at: s.created_at })),
       revisions: (revisionsByTask.get(taskId) ?? []).map((created_at) => ({ created_at })),

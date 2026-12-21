@@ -31,6 +31,8 @@ import type { AssignedTaskStatus, Project, UserRole } from "@/types/database";
 import { normalizePosition } from "@/types/database";
 import { BUDGET_WARN_THRESHOLD, shiftHoursFromProfile, workDaysFromProfile, weekdayOfOrgDate, vaBudgetType } from "@/lib/budget";
 import { useUrlTab } from "@/hooks/useUrlTab";
+import { useWorkPlace } from "@/hooks/useWorkPlace";
+import { filterToPlace } from "@/lib/workPlace";
 
 type TeamMember = {
   id: string;
@@ -225,6 +227,11 @@ export default function ProductivityCalendarPage() {
   const [phpPerUsd, setPhpPerUsd] = useState<number | null>(null);
   const [teamMembers, setTeamMembers] = useState<TeamMember[]>([]);
   const [ready, setReady] = useState(false);
+  // Only the place they're working in now ("Working for"): the agency's logs
+  // and Output Based work, or just that client team's logs. (A client login
+  // gets place null — its own RLS already scopes it.)
+  const workPlace = useWorkPlace();
+  const onClientTeam = Boolean(workPlace.place && !workPlace.place.agency);
 
   const todayStr = getDateInTimezone(orgTimezone);
   // A client (employer) sees this same calendar for their own team only —
@@ -516,7 +523,7 @@ export default function ProductivityCalendarPage() {
   }, [userId, isAdminOrManager, isClient, scope]);
 
   const fetchFixedItems = useCallback(async () => {
-    if (!userId) return;
+    if (!userId || !workPlace.ready) return;
     try {
       const res = await fetch("/api/fixed-pay-tasks?view=active");
       const data = await res.json();
@@ -538,7 +545,8 @@ export default function ProductivityCalendarPage() {
         rate: number | string | null;
         task_detail: string | null;
       }>;
-      let filtered = rows.filter((t) => t.due_date || t.start_date);
+      // Output Based work is the agency's — none of it shows on a client team.
+      let filtered = onClientTeam ? [] : rows.filter((t) => t.due_date || t.start_date);
       if (!isAdminOrManager || scope === "__self__") {
         filtered = filtered.filter((t) => fixedTaskBelongsTo(t, userId));
       } else if (scope !== "__all__") {
@@ -610,7 +618,7 @@ export default function ProductivityCalendarPage() {
       setFixedDurations([]);
       setFixedSpend([]);
     }
-  }, [userId, isAdminOrManager, scope]);
+  }, [userId, isAdminOrManager, scope, workPlace.ready, onClientTeam]);
 
   useEffect(() => {
     fetchAssignedTasksAll();
@@ -1084,9 +1092,12 @@ export default function ProductivityCalendarPage() {
     setUnscheduledLogs(null);
     setLoadingUnscheduledLogs(true);
     const supabase = createClient();
-    const { data } = await supabase
-      .from("time_logs")
-      .select("id, task_name, category, start_time, end_time, duration_ms, client_memo, internal_memo, account")
+    const { data } = await filterToPlace(
+      supabase
+        .from("time_logs")
+        .select("id, task_name, category, start_time, end_time, duration_ms, client_memo, internal_memo, account"),
+      workPlace.place
+    )
       .eq("user_id", vaId)
       .eq("session_date", dateStr)
       .is("assigned_task_id", null)
@@ -1642,6 +1653,7 @@ export default function ProductivityCalendarPage() {
   useEffect(() => {
     let cancelled = false;
     (async () => {
+      if (!workPlace.ready) return;
       if (actualTimeVaIds.length === 0 || weekDates.length === 0) {
         setActualMinutesByKey(new Map());
         setActualMinutesByTaskId(new Map());
@@ -1657,9 +1669,12 @@ export default function ProductivityCalendarPage() {
       const rangeStart = [weekDates[0], monthGrid[0]].filter(Boolean).sort()[0];
       const rangeEnd = [weekDates[weekDates.length - 1], monthGrid[monthGrid.length - 1]].filter(Boolean).sort().slice(-1)[0];
       const supabase = createClient();
-      const { data } = await supabase
-        .from("time_logs")
-        .select("id, user_id, task_name, account, category, session_date, duration_ms, assigned_task_id, start_time, end_time")
+      const { data } = await filterToPlace(
+        supabase
+          .from("time_logs")
+          .select("id, user_id, task_name, account, category, session_date, duration_ms, assigned_task_id, start_time, end_time"),
+        workPlace.place
+      )
         .in("user_id", actualTimeVaIds)
         .gte("session_date", rangeStart)
         .lte("session_date", rangeEnd)
@@ -1722,7 +1737,7 @@ export default function ProductivityCalendarPage() {
       setActualSpansByVaDate(spansByVaDate);
     })();
     return () => { cancelled = true; };
-  }, [actualTimeVaIds, weekDates, monthGrid]);
+  }, [actualTimeVaIds, weekDates, monthGrid, workPlace]);
 
   const weekBudget = useMemo(() => {
     const member = teamMembers.find((m) => m.id === dayUserId);

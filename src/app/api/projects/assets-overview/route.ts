@@ -1,6 +1,8 @@
 import { createClient } from "@/lib/supabase/server";
 import { createClient as createAdminClient } from "@supabase/supabase-js";
 import { hasBroadAdminAccess } from "@/lib/financialAccess";
+import { filterToPlace } from "@/lib/workPlace";
+import { getStaffPlace } from "@/lib/workPlaceServer";
 import { splitSubmissionLinks } from "@/lib/submissions";
 
 export const dynamic = "force-dynamic";
@@ -62,12 +64,14 @@ export async function GET() {
   }
 
   const supabase = serviceClient();
+  // Agency staff: the place they're working in now ("Working for").
+  const place = clientOrgId ? null : await getStaffPlace(supabase, user.id);
 
   const projectQuery = supabase.from("projects").select("id, name, kind");
   const taskQuery = supabase.from("assigned_tasks").select("id, project_id, task_name, account").is("deleted_at", null);
   const [{ data: projects }, { data: tasks }] = await Promise.all([
-    clientOrgId ? projectQuery.eq("organization_id", clientOrgId) : projectQuery.is("organization_id", null),
-    clientOrgId ? taskQuery.eq("organization_id", clientOrgId) : taskQuery.is("organization_id", null),
+    clientOrgId ? projectQuery.eq("organization_id", clientOrgId) : filterToPlace(projectQuery, place),
+    clientOrgId ? taskQuery.eq("organization_id", clientOrgId) : filterToPlace(taskQuery, place),
   ]);
   const scopedProjectIds = (projects ?? []).map((p) => p.id as string);
 
