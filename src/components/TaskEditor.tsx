@@ -241,6 +241,114 @@ function DurationFields({
  * to scan for the bit you actually came to change. Rules that are genuinely
  * non-obvious live here; anything self-evident was dropped rather than moved.
  */
+type BankProject = { id: number; name: string; is_active?: boolean | null };
+type BankTask = {
+  id: number;
+  project_id: number | null;
+  task_name: string;
+  details: string | null;
+  category: string;
+  planned_minutes: number | null;
+  is_active?: boolean | null;
+};
+
+const OWN_TASK = "__own__";
+
+/**
+ * Basics for a client: Project → Task from their own task bank (Admin →
+ * Projects & Tasks), the client's counterpart of staff's Account → Project →
+ * Task. "No project" lists the bank's unfiled tasks. A task that isn't in the
+ * bank can still be typed in ("+ Type a new task").
+ */
+function ClientBankBasics({
+  projects,
+  tasks,
+  project,
+  taskName,
+  typingOwn,
+  readOnly,
+  labelClass,
+  inputClass,
+  requiredInputClass,
+  needsTaskName,
+  onProject,
+  onTypeOwn,
+  onTaskName,
+  onPick,
+}: {
+  projects: BankProject[];
+  tasks: BankTask[];
+  project: string;
+  taskName: string;
+  typingOwn: boolean;
+  readOnly: boolean;
+  labelClass: string;
+  inputClass: string;
+  requiredInputClass: (filled: boolean) => string;
+  needsTaskName: boolean;
+  onProject: (name: string) => void;
+  onTypeOwn: () => void;
+  onTaskName: (name: string) => void;
+  onPick: (task: BankTask) => void;
+}) {
+  const current = projects.find((p) => p.name.toLowerCase() === project.trim().toLowerCase()) ?? null;
+  const options = tasks.filter((t) => t.project_id === (current?.id ?? null));
+  const picked = options.find((t) => t.task_name === taskName) ?? null;
+  // Typing a new name: chosen on purpose, nothing in the bank to pick, or an
+  // existing task whose name isn't in the bank.
+  const ownName = typingOwn || options.length === 0 || (!picked && taskName.trim() !== "");
+  return (
+    <>
+      <div>
+        <label className={labelClass}>Project</label>
+        <select
+          value={current?.name ?? ""}
+          onChange={(e) => onProject(e.target.value)}
+          disabled={readOnly}
+          className={inputClass}
+        >
+          <option value="">No project</option>
+          {projects.map((p) => (
+            <option key={p.id} value={p.name}>{p.name}</option>
+          ))}
+        </select>
+      </div>
+      <div>
+        <label className={labelClass}>Task Name</label>
+        {options.length > 0 && (
+          <select
+            value={picked ? String(picked.id) : ownName ? OWN_TASK : ""}
+            onChange={(e) => {
+              const value = e.target.value;
+              if (value === OWN_TASK) return onTypeOwn();
+              const task = options.find((t) => String(t.id) === value);
+              if (task) onPick(task);
+              else onTaskName("");
+            }}
+            disabled={readOnly}
+            className={requiredInputClass(!needsTaskName || ownName)}
+          >
+            <option value="">Select task...</option>
+            {options.map((t) => (
+              <option key={t.id} value={String(t.id)}>{t.task_name}</option>
+            ))}
+            <option value={OWN_TASK}>+ Type a new task</option>
+          </select>
+        )}
+        {ownName && (
+          <input
+            value={taskName}
+            onChange={(e) => onTaskName(e.target.value)}
+            disabled={readOnly}
+            placeholder="What needs doing?"
+            className={requiredInputClass(!needsTaskName) + (options.length > 0 ? " mt-2" : "")}
+          />
+        )}
+      </div>
+    </>
+  );
+}
+
 function InfoTip({ text }: { text: string }) {
   return (
     <span className="group relative inline-flex">
@@ -803,6 +911,23 @@ const TaskEditor = forwardRef<TaskEditorHandle, TaskEditorProps>(function TaskEd
       setViewerRole((data?.role as string) ?? null);
     })();
   }, []);
+
+  // A client picks from their own task bank (Admin → Projects & Tasks):
+  // Project → Task, like staff pick Account → Project → Task from the agency
+  // library. A task not in the bank can still be typed in.
+  const [bankProjects, setBankProjects] = useState<BankProject[]>([]);
+  const [bankTasks, setBankTasks] = useState<BankTask[]>([]);
+  const [typingOwnTask, setTypingOwnTask] = useState(false);
+  useEffect(() => {
+    if (viewerRole !== "client") return;
+    fetch("/api/client-admin/task-bank", { cache: "no-store" })
+      .then((r) => (r.ok ? r.json() : { projects: [], tasks: [] }))
+      .then((d: { projects?: BankProject[]; tasks?: BankTask[] }) => {
+        setBankProjects((d.projects ?? []).filter((p) => p.is_active !== false));
+        setBankTasks((d.tasks ?? []).filter((t) => t.is_active !== false));
+      })
+      .catch(() => {});
+  }, [viewerRole]);
 
   useEffect(() => {
     fetch("/api/projects?mine=true", { cache: "no-store" })
@@ -1832,10 +1957,42 @@ const TaskEditor = forwardRef<TaskEditorHandle, TaskEditorProps>(function TaskEd
         </div>
       )}
       <Section title="Basics" {...accordionProps("basics")} warning={missingBasics}>
-        {viewerRole === "client" || clientOnlyVa ? (
-          // A client (employer) has no task library — Account / Project / Task
-          // Name all come from the agency's, which they never see — so they
-          // name their own task, same as the client Assign Task panel.
+        {viewerRole === "client" ? (
+          <ClientBankBasics
+            projects={bankProjects}
+            tasks={bankTasks}
+            project={project}
+            taskName={taskName}
+            typingOwn={typingOwnTask}
+            readOnly={readOnly}
+            labelClass={labelClass}
+            inputClass={inputClass}
+            requiredInputClass={requiredInputClass}
+            needsTaskName={needsTaskName}
+            onProject={(name) => {
+              setProject(name);
+              setProjectChanged(true);
+              setTaskName("");
+              setTypingOwnTask(false);
+              setCategory("Task");
+            }}
+            onTypeOwn={() => {
+              setTaskName("");
+              setTypingOwnTask(true);
+              setCategory("Task");
+            }}
+            onTaskName={setTaskName}
+            onPick={(t) => {
+              setTaskName(t.task_name);
+              setTypingOwnTask(false);
+              setCategory(t.category || "Task");
+              if (t.details && !taskDetail.trim()) setTaskDetail(t.details);
+              if (t.planned_minutes && !plannedDuration) setPlannedDuration(formatMinutesInput(t.planned_minutes));
+            }}
+          />
+        ) : clientOnlyVa ? (
+          // A VA who works only for a client has no task library of their
+          // own (the bank is the client's) — they name their own task.
           <div>
             <label className={labelClass}>Task Name</label>
             <input

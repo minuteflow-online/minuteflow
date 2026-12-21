@@ -131,6 +131,23 @@ export default function ClientTaskBankPanel() {
   const [renaming, setRenaming] = useState<{ id: number; name: string } | null>(null);
   const [taskForm, setTaskForm] = useState<{ projectId: number | null; task?: BankTask } | null>(null);
   const [confirmDelete, setConfirmDelete] = useState<string | null>(null);
+  const [selectedProject, setSelectedProject] = useState<number | null>(null);
+  const [team, setTeam] = useState<{ id: string; full_name: string }[]>([]);
+
+  // Their own active VAs — the same list the client Team page reads.
+  useEffect(() => {
+    fetch("/api/organization-invites", { cache: "no-store" })
+      .then((r) => (r.ok ? r.json() : { members: [] }))
+      .then((d: { members?: { status: string; va_id: string; profiles: { full_name: string | null } | null }[] }) => {
+        setTeam(
+          (d.members ?? [])
+            .filter((m) => m.status === "active")
+            .map((m) => ({ id: m.va_id, full_name: m.profiles?.full_name ?? "Unknown" }))
+            .sort((a, b) => a.full_name.localeCompare(b.full_name))
+        );
+      })
+      .catch(() => {});
+  }, [reloadKey]);
 
   useEffect(() => {
     let cancelled = false;
@@ -192,10 +209,11 @@ export default function ClientTaskBankPanel() {
     );
   }
 
-  const groups: { project: BankProject | null; items: BankTask[] }[] = [
-    ...projects.map((p) => ({ project: p, items: tasks.filter((t) => t.project_id === p.id) })),
-    { project: null, items: tasks.filter((t) => t.project_id === null) },
-  ];
+  const projectName = (id: number | null) => projects.find((p) => p.id === id)?.name ?? null;
+  // Picking a project narrows the Tasks column to it — same as staff, where
+  // the selected project drives what the other columns show.
+  const shownTasks = selectedProject === null ? tasks : tasks.filter((t) => t.project_id === selectedProject);
+  const categories = [...CATEGORIES, ...Array.from(new Set(tasks.map((t) => t.category))).filter((c) => !CATEGORIES.includes(c))];
 
   const taskRow = (t: BankTask) => {
     const key = `task-${t.id}`;
@@ -214,16 +232,16 @@ export default function ClientTaskBankPanel() {
       );
     }
     return (
-      <div key={key} className="flex items-start justify-between gap-2 py-2.5 px-3 rounded-lg border border-sand bg-white">
+      <div key={key} className="group flex items-start justify-between gap-2 py-1.5 px-2 rounded-lg border border-sand bg-white hover:bg-cream transition-colors">
         <div className="min-w-0">
-          <p className="text-[13px] font-semibold text-espresso leading-tight">{t.task_name}</p>
-          <p className="mt-0.5 text-[11px] text-stone/80">
-            {t.category}
+          <p className="text-[12px] font-semibold text-espresso leading-tight">{t.task_name}</p>
+          <p className="mt-0.5 text-[10px] text-stone/80">
+            {projectName(t.project_id) ?? "No project"}
             {t.planned_minutes ? ` · ${t.planned_minutes / 60}h` : ""}
             {t.details ? " · has instructions" : ""}
           </p>
         </div>
-        <div className="flex shrink-0 items-center gap-1.5">
+        <div className="flex shrink-0 items-center gap-1">
           {confirmDelete === key ? (
             <>
               <button onClick={() => remove("task", t.id)} className="px-2 py-0.5 rounded-lg bg-terracotta text-white text-[10px] font-semibold">
@@ -235,10 +253,10 @@ export default function ClientTaskBankPanel() {
             </>
           ) : (
             <>
-              <button onClick={() => setTaskForm({ projectId: t.project_id, task: t })} className={BTN_SECONDARY}>
+              <button onClick={() => setTaskForm({ projectId: t.project_id, task: t })} className="text-[10px] font-semibold text-stone hover:text-espresso">
                 Edit
               </button>
-              <button onClick={() => setConfirmDelete(key)} className={BTN_SECONDARY}>
+              <button onClick={() => setConfirmDelete(key)} className="text-[10px] font-semibold text-stone hover:text-terracotta">
                 Delete
               </button>
             </>
@@ -249,59 +267,128 @@ export default function ClientTaskBankPanel() {
   };
 
   return (
-    <div className="space-y-5">
+    <div className="space-y-3">
       <p className="text-[12px] text-stone">
-        Your projects and the tasks you hand out often. When you create a task, pick one from here instead of typing it out.
+        Your projects and the tasks you hand out often. When you create a task, pick its project, then the task, instead of typing it out.
       </p>
 
-      <div className="rounded-xl border border-sand bg-white p-4 space-y-2">
-        <h3 className="text-xs font-bold text-espresso uppercase tracking-wide">New Project</h3>
-        <div className="flex gap-2">
-          <input
-            value={newProject}
-            onChange={(e) => setNewProject(e.target.value)}
-            onKeyDown={(e) => {
-              if (e.key === "Enter" && newProject.trim()) void addProject();
-            }}
-            disabled={addingProject}
-            className={INPUT}
-            placeholder="e.g. Social Media"
-          />
-          <button onClick={addProject} disabled={addingProject || !newProject.trim()} className={`${BTN_PRIMARY} shrink-0`}>
-            {addingProject ? "Adding…" : "Add"}
-          </button>
+      <div className="grid grid-cols-1 lg:grid-cols-3 gap-3">
+        {/* ═══ COLUMN 1: Tasks, by category ═══ */}
+        <div className="rounded-xl border border-sand bg-white p-3 space-y-2 max-h-[75vh] overflow-y-auto">
+          <div className="flex items-center justify-between sticky top-0 bg-white pb-1 z-10">
+            <h3 className="text-xs font-bold text-espresso uppercase tracking-wide">
+              Tasks
+              <span className="ml-1 text-stone font-normal normal-case">({shownTasks.length})</span>
+            </h3>
+            <button
+              onClick={() => setTaskForm(taskForm && !taskForm.task ? null : { projectId: selectedProject })}
+              className="text-[11px] font-semibold text-terracotta hover:text-terracotta/80 cursor-pointer"
+            >
+              + Task
+            </button>
+          </div>
+          {selectedProject !== null && (
+            <div className="flex items-center gap-2 rounded-lg bg-parchment px-2 py-1 text-[11px] text-walnut">
+              <span className="truncate">Showing {projectName(selectedProject)}</span>
+              <button onClick={() => setSelectedProject(null)} className="ml-auto text-stone hover:text-espresso">
+                Show all
+              </button>
+            </div>
+          )}
+          {taskForm && !taskForm.task && (
+            <TaskForm
+              projects={projects}
+              defaultProjectId={taskForm.projectId}
+              onDone={(saved) => {
+                setTaskForm(null);
+                if (saved) reload();
+              }}
+            />
+          )}
+          {shownTasks.length === 0 && !taskForm && (
+            <p className="text-[11px] text-stone text-center py-4">No tasks yet. Add the tasks you hand out often.</p>
+          )}
+          {categories.map((cat) => {
+            const catTasks = shownTasks.filter((t) => t.category === cat);
+            if (catTasks.length === 0) return null;
+            return (
+              <div key={cat} className="space-y-1">
+                <p className="text-[11px] font-bold text-espresso uppercase tracking-wide">
+                  {cat}
+                  <span className="ml-1 text-stone font-normal normal-case">({catTasks.length})</span>
+                </p>
+                <div className="space-y-1 pl-2">{catTasks.map(taskRow)}</div>
+              </div>
+            );
+          })}
         </div>
-        {projectError && <p className="text-xs font-medium text-terracotta">{projectError}</p>}
-      </div>
 
-      {groups.map(({ project, items }) => {
-        if (!project && items.length === 0 && projects.length > 0) return null;
-        const pkey = project ? `project-${project.id}` : "none";
-        return (
-          <div key={pkey} className="rounded-xl border border-sand bg-white p-4 space-y-3">
-            <div className="flex items-center justify-between gap-2">
-              {project && renaming?.id === project.id ? (
-                <div className="flex flex-1 items-center gap-2">
-                  <input value={renaming.name} onChange={(e) => setRenaming({ id: project.id, name: e.target.value })} className={INPUT} />
-                  <button onClick={rename} className={BTN_PRIMARY}>
-                    Save
-                  </button>
-                  <button onClick={() => setRenaming(null)} className={BTN_SECONDARY}>
-                    Cancel
-                  </button>
-                </div>
-              ) : (
-                <h3 className="text-xs font-bold text-espresso uppercase tracking-wide">
-                  {project ? project.name : "Tasks without a project"}
-                  <span className="ml-2 text-[10px] font-semibold text-stone normal-case tracking-normal">
-                    {items.length} task{items.length === 1 ? "" : "s"}
-                  </span>
-                </h3>
-              )}
-              {project && renaming?.id !== project.id && (
-                <div className="flex items-center gap-1.5">
-                  {confirmDelete === pkey ? (
-                    <>
+        {/* ═══ COLUMN 2: Projects ═══ */}
+        <div className="rounded-xl border border-sand bg-white p-3 space-y-2 max-h-[75vh] overflow-y-auto">
+          <div className="flex items-center justify-between sticky top-0 bg-white pb-1 z-10">
+            <h3 className="text-xs font-bold text-espresso uppercase tracking-wide">
+              Projects
+              <span className="ml-1 text-stone font-normal normal-case">({projects.length})</span>
+            </h3>
+          </div>
+          <div className="flex gap-2">
+            <input
+              value={newProject}
+              onChange={(e) => setNewProject(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === "Enter" && newProject.trim()) void addProject();
+              }}
+              disabled={addingProject}
+              className={INPUT}
+              placeholder="New project, e.g. Social Media"
+            />
+            <button onClick={addProject} disabled={addingProject || !newProject.trim()} className={`${BTN_PRIMARY} shrink-0`}>
+              {addingProject ? "Adding…" : "Add"}
+            </button>
+          </div>
+          {projectError && <p className="text-xs font-medium text-terracotta">{projectError}</p>}
+          {projects.length === 0 && <p className="text-[11px] text-stone text-center py-4">No projects yet.</p>}
+          <div className="space-y-1">
+            {projects.map((project) => {
+              const pkey = `project-${project.id}`;
+              const count = tasks.filter((t) => t.project_id === project.id).length;
+              const selected = selectedProject === project.id;
+              if (renaming?.id === project.id) {
+                return (
+                  <div key={pkey} className="flex items-center gap-2">
+                    <input value={renaming.name} onChange={(e) => setRenaming({ id: project.id, name: e.target.value })} className={INPUT} />
+                    <button onClick={rename} className={BTN_PRIMARY}>
+                      Save
+                    </button>
+                    <button onClick={() => setRenaming(null)} className={BTN_SECONDARY}>
+                      Cancel
+                    </button>
+                  </div>
+                );
+              }
+              return (
+                <div
+                  key={pkey}
+                  className={`group rounded-lg border px-2.5 py-1.5 transition-colors ${selected ? "border-terracotta bg-terracotta-soft/40" : "border-sand bg-white hover:bg-cream"}`}
+                >
+                  <div className="flex items-center gap-2">
+                    <button onClick={() => setSelectedProject(selected ? null : project.id)} className="min-w-0 flex-1 text-left">
+                      <p className="truncate text-[12px] font-semibold text-espresso">{project.name}</p>
+                      <p className="text-[10px] text-stone">{count} task{count === 1 ? "" : "s"}</p>
+                    </button>
+                    {confirmDelete === pkey ? null : (
+                      <div className="flex items-center gap-1.5">
+                        <button onClick={() => setRenaming({ id: project.id, name: project.name })} className="text-[10px] font-semibold text-stone hover:text-espresso">
+                          Rename
+                        </button>
+                        <button onClick={() => setConfirmDelete(pkey)} className="text-[10px] font-semibold text-stone hover:text-terracotta">
+                          Delete
+                        </button>
+                      </div>
+                    )}
+                  </div>
+                  {confirmDelete === pkey && (
+                    <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
                       <span className="text-[11px] text-terracotta">Delete project? Its tasks stay, without a project.</span>
                       <button onClick={() => remove("project", project.id)} className="px-2 py-0.5 rounded-lg bg-terracotta text-white text-[10px] font-semibold">
                         Delete
@@ -309,40 +396,36 @@ export default function ClientTaskBankPanel() {
                       <button onClick={() => setConfirmDelete(null)} className={BTN_SECONDARY}>
                         Keep
                       </button>
-                    </>
-                  ) : (
-                    <>
-                      <button onClick={() => setRenaming({ id: project.id, name: project.name })} className={BTN_SECONDARY}>
-                        Rename
-                      </button>
-                      <button onClick={() => setConfirmDelete(pkey)} className={BTN_SECONDARY}>
-                        Delete
-                      </button>
-                    </>
+                    </div>
                   )}
                 </div>
-              )}
-            </div>
-
-            {items.length > 0 && <div className="space-y-2">{items.map(taskRow)}</div>}
-
-            {taskForm && !taskForm.task && taskForm.projectId === (project?.id ?? null) ? (
-              <TaskForm
-                projects={projects}
-                defaultProjectId={project?.id ?? null}
-                onDone={(saved) => {
-                  setTaskForm(null);
-                  if (saved) reload();
-                }}
-              />
-            ) : (
-              <button onClick={() => setTaskForm({ projectId: project?.id ?? null })} className={BTN_SECONDARY}>
-                + Add task
-              </button>
-            )}
+              );
+            })}
           </div>
-        );
-      })}
+        </div>
+
+        {/* ═══ COLUMN 3: Team ═══ */}
+        <div className="rounded-xl border border-sand bg-white p-3 space-y-2 max-h-[75vh] overflow-y-auto">
+          <div className="flex items-center justify-between sticky top-0 bg-white pb-1 z-10">
+            <h3 className="text-xs font-bold text-espresso uppercase tracking-wide">
+              Team
+              <span className="ml-1 text-stone font-normal normal-case">({team.length})</span>
+            </h3>
+          </div>
+          {team.length === 0 ? (
+            <p className="text-[11px] text-stone text-center py-4">No VAs on your team yet.</p>
+          ) : (
+            <div className="space-y-1">
+              {team.map((va) => (
+                <div key={va.id} className="rounded-lg border border-sand bg-white px-2.5 py-1.5">
+                  <p className="truncate text-[12px] font-semibold text-espresso">{va.full_name}</p>
+                </div>
+              ))}
+            </div>
+          )}
+          <p className="text-[10px] text-stone">Any VA here can be given any task from your list.</p>
+        </div>
+      </div>
     </div>
   );
 }
