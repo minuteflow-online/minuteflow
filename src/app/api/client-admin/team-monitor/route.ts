@@ -17,9 +17,11 @@ type ActiveTask = { task_name?: string; account?: string; category?: string; isB
  * GET /api/client-admin/team-monitor
  * Same per-person card data as admin's Live Team Monitor (status, current
  * task, latest screenshot, today's hours/tasks/screenshots) — scoped to
- * this client's own VAs, and to the work they do *for this org*. A VA who
- * is clocked in on agency or another client's work shows as busy elsewhere,
- * with no task name, and none of that time or those captures count here.
+ * this client's own VAs, and to the work they do *for this org*. A client
+ * must never learn that their VA works for anyone else (Toni, 2026-12-21):
+ * a VA clocked in on agency or another client's work — a task, a break or
+ * personal time — shows exactly like a VA who isn't clocked in (off, with
+ * this org's own last task), and none of that time or those captures count.
  * Mirrors the status logic in (admin)/admin's own monitorMembers.
  */
 export async function GET(request: Request) {
@@ -101,22 +103,18 @@ export async function GET(request: Request) {
     // those routes) while the VA is on this org's own task.
     let workingForOrg = false;
 
-    if (session?.clocked_in && activeTask) {
-      const forThisOrg = ownedLogs.has(Number(activeTask.logId));
-      if (isOnBreak(activeTask)) {
-        status = "break";
-        currentTask = "On Break";
-      } else if (isOnPersonal(activeTask)) {
-        status = "personal";
-        currentTask = "Personal time";
-      } else if (forThisOrg) {
-        status = "live";
-        workingForOrg = true;
-        currentTask = [activeTask.task_name, activeTask.account].filter(Boolean).join(" — ") || "Working";
-      } else {
-        status = "live";
-        currentTask = "Working on another account";
-      }
+    // Only what they're doing for this org counts as "on the clock" here.
+    const forThisOrg = Boolean(session?.clocked_in && activeTask && ownedLogs.has(Number(activeTask.logId)));
+    if (forThisOrg && isOnBreak(activeTask)) {
+      status = "break";
+      currentTask = "On Break";
+    } else if (forThisOrg && isOnPersonal(activeTask)) {
+      status = "personal";
+      currentTask = "Personal time";
+    } else if (forThisOrg) {
+      status = "live";
+      workingForOrg = true;
+      currentTask = [activeTask!.task_name, activeTask!.account].filter(Boolean).join(" — ") || "Working";
     } else if (userLogsToday.length > 0) {
       currentTask = `Last: ${userLogsToday[0].task_name}`;
     }

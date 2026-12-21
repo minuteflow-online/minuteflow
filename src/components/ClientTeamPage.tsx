@@ -9,7 +9,7 @@ import { formatDuration, getInitials, getAvatarColor } from "@/lib/utils";
 // member cards with Current/Last Task, Show Tasks and the Today / Tasks /
 // Screenshots footer. Classes are lifted from there. Data comes from
 // /api/client-admin/team-monitor, which only counts work done for this
-// client — another account's work shows as "Working on another account".
+// client — a VA busy for anyone else shows as off, never as working elsewhere.
 
 type Range = "today" | "week" | "month";
 type Status = "live" | "personal" | "break" | "off";
@@ -66,15 +66,13 @@ function MemberCard({ member, range, onChanged }: { member: Member; range: Range
   const logs = [...member.periodLogs].sort((a, b) => new Date(a.start_time).getTime() - new Date(b.start_time).getTime());
   const last = logs[logs.length - 1];
   const taskName =
-    status === "off" ? (last?.task_name ?? null) : member.workingForOrg ? member.currentTask : status === "live" ? "Working on another account" : member.currentTask;
+    status === "off" ? (last?.task_name ?? null) : member.currentTask;
   const taskMeta =
     status === "off"
       ? last
         ? `${last.category ?? "Task"} · ${fmtTime(last.start_time)}`
         : "No recent activity"
-      : status === "live" && !member.workingForOrg
-        ? "Not on your work right now"
-        : "Right now";
+      : "Right now";
 
   const act = async (kind: "capture" | "clockout") => {
     setBusy(kind);

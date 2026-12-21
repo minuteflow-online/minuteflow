@@ -21,8 +21,8 @@ type MonitorMember = {
 /**
  * The client dashboard's Your Team — the staff TeamSidebar itself, fed from
  * /api/client-admin/team-monitor. That route already hides anything a VA does
- * for another account (their task shows as "Working on another account", and
- * only this org's logs come back), so nothing agency-side reaches this view.
+ * for anyone else (they show as off, and only this org's logs come back), so
+ * a client never learns their VA works for another account.
  */
 export default function ClientTeamSidebar() {
   const [members, setMembers] = useState<MonitorMember[]>([]);
