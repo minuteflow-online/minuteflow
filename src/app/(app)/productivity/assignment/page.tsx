@@ -17,7 +17,6 @@ import ConfirmModal from "@/components/ConfirmModal";
 import { useToast } from "@/contexts/ToastProvider";
 import ScreenshotLightbox from "@/components/ScreenshotLightbox";
 import { useScreenCapture } from "@/hooks/useScreenCapture";
-import ClientAssignTaskPanel from "@/components/ClientAssignTaskPanel";
 import RecurringTemplatesManager from "@/components/RecurringTemplatesManager";
 import TeamWorkloadView from "@/components/TeamWorkloadView";
 import ObjectiveProgressView from "@/components/ObjectiveProgressView";
@@ -754,7 +753,6 @@ export default function TaskListPage() {
   // Client (employer) accounts see this same page for their own team only —
   // see /client/productivity/assignment. Agency-only parts are hidden below.
   const isClient = currentRole === "client";
-  const [showClientAssign, setShowClientAssign] = useState(false);
   // A VA who works only for a client can't create agency output-based work.
   const [clientOnlyVa, setClientOnlyVa] = useState(false);
   useEffect(() => {
@@ -2534,7 +2532,7 @@ export default function TaskListPage() {
                   {taskView === "active" && activeView === "my_tasks" && (
                     <button
                       type="button"
-                      onClick={isClient ? () => setShowClientAssign((v) => !v) : openCreate}
+                      onClick={openCreate}
                       className="cursor-pointer rounded-lg border border-terracotta bg-terracotta px-3 py-2 text-xs font-semibold text-white transition-colors hover:bg-[#a85840]"
                     >
                       + Create Task
@@ -2542,17 +2540,6 @@ export default function TaskListPage() {
                   )}
                 </div>
               </div>
-
-              {isClient && showClientAssign && (
-                <ClientAssignTaskPanel
-                  startOpen
-                  onClose={() => setShowClientAssign(false)}
-                  onAssigned={() => {
-                    setShowClientAssign(false);
-                    void fetchTasks();
-                  }}
-                />
-              )}
 
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <p className="text-[11px] text-stone">Use the ▾ on a column heading to filter it.</p>
@@ -3206,7 +3193,8 @@ export default function TaskListPage() {
             </div>
 
             <div className="flex-1 space-y-4 overflow-y-auto px-5 py-5">
-              {!clientOnlyVa && (
+              {/* Output Based work is agency pay — not open to clients or their VAs yet (Toni to decide). */}
+              {!clientOnlyVa && !isClient && (
               <div className="flex rounded-lg border border-sand overflow-hidden text-[12px] font-semibold">
                 <button
                   type="button"
@@ -3226,10 +3214,12 @@ export default function TaskListPage() {
               )}
 
               <TaskEditor
-                key={clientOnlyVa ? "time_based" : createTaskMode}
-                mode={clientOnlyVa ? "time_based" : createTaskMode}
+                key={clientOnlyVa || isClient ? "time_based" : createTaskMode}
+                mode={clientOnlyVa || isClient ? "time_based" : createTaskMode}
                 currentUserId={currentUserId ?? ""}
-                isAdminOrManager={isAdmin}
+                // A client hands work to their own VAs (the server holds them
+                // to their team), same as Calendar treats them.
+                isAdminOrManager={isAdmin || isClient}
                 teamMembers={panelAssignedByOptions}
                 onCancel={closeCreate}
                 onSaved={(task) => void handleTaskCreated(task)}

@@ -626,7 +626,10 @@ export default function ProductivityCalendarPage() {
   }, [fetchAssignedTasksAll, fetchFixedItems]);
 
   // Day/Week view always operates on one concrete person's actual task list.
-  const dayUserId = scope === "__all__" || scope === "__self__" ? userId : scope;
+  // A client has no tasks of their own, so their "My View" day is their first
+  // VA's — the same day they'd add an hour block to.
+  const dayUserId =
+    scope === "__all__" || scope === "__self__" ? (isClient ? teamMembers[0]?.id ?? null : userId) : scope;
 
   const fetchDaySchedule = useCallback(async () => {
     if (!dayUserId || !userId) return;
@@ -758,7 +761,9 @@ export default function ProductivityCalendarPage() {
   };
   const vaPickerLabel =
     compareVaIds.length === 0
-      ? "My View"
+      ? isClient && teamMembers[0]
+        ? teamMembers[0].full_name ?? "My View"
+        : "My View"
       : compareVaIds.length === 1
       ? teamMembers.find((m) => m.id === compareVaIds[0])?.full_name ?? "1 selected"
       : `${compareVaIds.length} VAs`;
@@ -1012,7 +1017,8 @@ export default function ProductivityCalendarPage() {
     setFormStart(`${String(hour).padStart(2, "0")}:00`);
     setFormEnd(`${String(Math.min(hour + 1, 23)).padStart(2, "0")}:00`);
     const modes = taskModesForMember(teamMembers.find((m) => m.id === dayUserId));
-    setTaskMode(modes.canTimeBased ? "time_based" : "output_based");
+    // Output Based is agency pay — not open to clients yet (Toni to decide).
+    setTaskMode(isClient || modes.canTimeBased ? "time_based" : "output_based");
     setShowForm(true);
   };
 
@@ -1182,8 +1188,9 @@ export default function ProductivityCalendarPage() {
     }
   }, [refreshAfterScheduleChange]);
 
+  // Changing a saved task stays with the agency for now — a client only adds.
   const renderQueueButton = (task: RawTask, vaId: string | null) =>
-    task.status === "pending" && (
+    !isClient && task.status === "pending" && (
       <button
         type="button"
         onClick={(e) => {
@@ -4328,6 +4335,7 @@ export default function ProductivityCalendarPage() {
                                   due. */}
                             </span>
                           </button>
+                          {!isClient && (
                           <button
                             type="button"
                             onClick={() => openScheduleExisting(task)}
@@ -4335,6 +4343,7 @@ export default function ProductivityCalendarPage() {
                           >
                             Schedule
                           </button>
+                          )}
                         </div>
                         {isExpanded && (
                           <p className="mt-1.5 pl-[17px] text-[11px] text-stone/80 leading-relaxed whitespace-pre-wrap">
@@ -4354,7 +4363,7 @@ export default function ProductivityCalendarPage() {
       )}
 
       {/* Add/Edit modal — shared TaskEditor, same form used across the app */}
-      {showForm && !isClient && (!editingBlockId || editingTaskFull) && dayUserId && (
+      {showForm && (!editingBlockId || editingTaskFull) && dayUserId && (
         <div className="fixed inset-0 bg-black/30 flex items-center justify-center z-[60] p-4">
           <div className="bg-white rounded-xl border border-sand shadow-xl w-full max-w-md max-h-[90vh] overflow-y-auto">
             <div className="py-4 px-5 border-b border-parchment flex items-center justify-between sticky top-0 bg-white">
@@ -4373,10 +4382,15 @@ export default function ProductivityCalendarPage() {
                   details yet, so it goes straight to the form. */}
               {editingBlockId && editingTaskFull && (
                 <div className="flex rounded-lg border border-sand overflow-hidden text-[12px] font-semibold">
-                  {([
-                    ["details", "Details"],
-                    ["edit", "Edit Task"],
-                  ] as const).map(([tab, label]) => (
+                  {/* A client reads a saved task here; editing it stays with the
+                      agency, same as the client Assignment page. */}
+                  {(isClient
+                    ? ([["details", "Details"]] as const)
+                    : ([
+                        ["details", "Details"],
+                        ["edit", "Edit Task"],
+                      ] as const)
+                  ).map(([tab, label]) => (
                     <button
                       key={tab}
                       type="button"
@@ -4391,19 +4405,19 @@ export default function ProductivityCalendarPage() {
                 </div>
               )}
 
-              {editingBlockId && editingTaskFull && modalTab === "details" ? (
+              {editingBlockId && editingTaskFull && (modalTab === "details" || isClient) ? (
                 <TaskDetailsView
                   task={editingTaskFull}
                   people={teamMembers}
-                  onEdit={() => setModalTab("edit")}
-                  onDelete={(scope) => void deleteTask(editingTaskFull.id as number, scope)}
+                  onEdit={isClient ? undefined : () => setModalTab("edit")}
+                  onDelete={isClient ? undefined : (scope) => void deleteTask(editingTaskFull.id as number, scope)}
                   deleting={deletingTaskId === editingTaskFull.id}
                 />
               ) : (
               <>
               {!editingBlockId && (() => {
                 const modes = taskModesForMember(teamMembers.find((m) => m.id === dayUserId));
-                if (!modes.canTimeBased || !modes.canOutputBased) return null;
+                if (isClient || !modes.canTimeBased || !modes.canOutputBased) return null;
                 return (
                   <div className="flex rounded-lg border border-sand overflow-hidden text-[12px] font-semibold">
                     <button
