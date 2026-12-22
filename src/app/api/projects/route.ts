@@ -56,8 +56,9 @@ async function orgVaIds(supabase: ReturnType<typeof serviceClient>, orgId: strin
 }
 
 /**
- * For a client: every project id it names (parent, linked objective) must be
- * its own org's, and every VA it adds must be on its team. Returns an error
+ * For a project in a client org (made by the client, or by staff working for
+ * that team): every project id it names (parent, linked objective) must be
+ * the org's own, and every VA it adds must be on its team. Returns an error
  * response, or null when the request stays inside the org.
  */
 async function checkClientProjectRefs(
@@ -147,6 +148,9 @@ export async function GET(request: Request) {
       return Response.json({ projects: data ?? [] });
     }
 
+    // A VA's list follows "Working for" too: only the projects of the place
+    // they're working in now — the agency's, or that client team's.
+    const place = await getStaffPlace(serviceClient(), user.id);
     const { data: accessRows, error: accessError } = await supabase
       .from("project_va_access")
       .select("project_id")
@@ -154,9 +158,7 @@ export async function GET(request: Request) {
     if (accessError) return Response.json({ error: accessError.message }, { status: 500 });
     const accessIds = (accessRows ?? []).map((row) => row.project_id);
 
-    let query = supabase
-      .from("projects")
-      .select("*")
+    let query = filterToPlace(supabase.from("projects").select("*"), place)
       .or(
         accessIds.length > 0
           ? `created_by.eq.${user.id},id.in.(${accessIds.join(",")})`
@@ -203,8 +205,19 @@ export async function POST(request: Request) {
   if (!body.name?.trim()) return Response.json({ error: "name is required" }, { status: 400 });
   const kind = body.kind === "operation" ? "operation" : "objective";
   const supabase = serviceClient();
-  if (clientOrgId) {
-    const refError = await checkClientProjectRefs(supabase, clientOrgId, body);
+  // A client's project belongs to their org. Staff create it in the place
+  // they're working in now ("Working for"): the agency (null) or that client
+  // team — otherwise it would vanish from their own list the moment it's made.
+  let orgId = clientOrgId;
+  if (!clientOrgId) {
+    const place = await getStaffPlace(supabase, user.id);
+    if (!place.agency) {
+      if (!place.orgId) return Response.json({ error: "You're not on a team right now." }, { status: 403 });
+      orgId = place.orgId;
+    }
+  }
+  if (orgId) {
+    const refError = await checkClientProjectRefs(supabase, orgId, body);
     if (refError) return refError;
   }
   const { data, error } = await supabase.from("projects").insert({
@@ -221,8 +234,7 @@ export async function POST(request: Request) {
     start_date: body.start_date || null,
     status: body.status?.trim() || "active",
     linked_objective_id: body.linked_objective_id || null,
-    // A client's project belongs to their org; everyone else's is the agency's.
-    organization_id: clientOrgId,
+    organization_id: orgId,
   }).select("*").single();
   if (error) return Response.json({ error: error.message }, { status: 400 });
 
