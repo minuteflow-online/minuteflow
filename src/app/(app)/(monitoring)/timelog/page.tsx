@@ -284,6 +284,11 @@ export default function TimeLogPage() {
     () => peopleInPlace(profiles, workPlace.place, workPlace.peopleIds),
     [profiles, workPlace]
   );
+  // Your OWN logs are the exception: they all show here together — agency and
+  // every client team — so a VA's time stays in one place (Toni, 2026-12-21).
+  // Client work carries a ClientBadge. A team view still follows the place.
+  const ownLogsOnly = !isAdminOrManager || (!!selectedVA && selectedVA === currentUserId);
+  const logsPlace = ownLogsOnly ? null : workPlace.place;
   // Coordinator sees every VA's time entries (rides on isAdminOrManager above)
   // but is view-only here — no editing, creating, or CSV-uploading entries.
   const canEditTimeLogs = isAdminOrManager && role !== "coordinator";
@@ -408,7 +413,7 @@ export default function TimeLogPage() {
       fetchTo = dayStrs[6];
     }
 
-    let query = filterToPlace(supabase.from("time_logs").select("*"), workPlace.place)
+    let query = filterToPlace(supabase.from("time_logs").select("*"), logsPlace)
       .is("deleted_at", null)
       .gte("session_date", fetchFrom)
       .lte("session_date", fetchTo)
@@ -479,7 +484,7 @@ export default function TimeLogPage() {
     }
 
     setLoading(false);
-  }, [viewMode, anchorDate, rangeStart, rangeEnd, fromDay, toDay, isAdminOrManager, selectedVA, currentUserId, workPlace]);
+  }, [viewMode, anchorDate, rangeStart, rangeEnd, fromDay, toDay, isAdminOrManager, selectedVA, currentUserId, workPlace, logsPlace]);
 
   useEffect(() => {
     fetchLogs();
@@ -490,7 +495,7 @@ export default function TimeLogPage() {
   const fetchTrash = useCallback(async () => {
     setTrashLoading(true);
     const supabase = createClient();
-    let query = filterToPlace(supabase.from("time_logs").select("*"), workPlace.place)
+    let query = filterToPlace(supabase.from("time_logs").select("*"), logsPlace)
       .not("deleted_at", "is", null)
       .order("deleted_at", { ascending: false });
 
@@ -503,7 +508,7 @@ export default function TimeLogPage() {
     const { data } = await query;
     setTrashedLogs((data ?? []) as TimeLog[]);
     setTrashLoading(false);
-  }, [isAdminOrManager, selectedVA, currentUserId, workPlace]);
+  }, [isAdminOrManager, selectedVA, currentUserId, logsPlace]);
 
   useEffect(() => {
     if (showTrash) fetchTrash();
