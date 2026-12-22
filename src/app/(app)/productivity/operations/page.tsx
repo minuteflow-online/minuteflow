@@ -59,7 +59,7 @@ export default function ProductivityOperationsPage() {
   }, []);
 
   useEffect(() => {
-    fetch("/api/task-form-options", { cache: "no-store" })
+    fetch("/api/task-form-options?place=1", { cache: "no-store" })
       .then((r) => r.json())
       .then((d) => {
         if (d.accounts?.length > 0) setFormAccounts(d.accounts);

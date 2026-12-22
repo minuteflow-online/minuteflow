@@ -42,8 +42,9 @@ export async function GET(request: Request) {
   // A VA who works only for a client never sees the agency's accounts,
   // projects or task library — those are our clients' names. Their forms
   // offer their own client team(s) instead ("Your Clients"). Staff on a client
-  // team get the same on their own Log an Activity form (place=1) while working
-  // for that client; the admin forms that use this route keep the agency list.
+  // team get the same on forms that ask with place=1 (Log an Activity, the task
+  // editor, the Productivity pages) while working for that client; forms that
+  // edit existing logs don't ask, since your own logs span every place.
   if ((isVA || searchParams.get("place") === "1") && (await vaBoardScope(serviceClient(), user.id)).clientOnly) {
     return Response.json({ accounts: [], projects: [], tasksByProject: {}, clientMap: {}, clientOnly: true });
   }

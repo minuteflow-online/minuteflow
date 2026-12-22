@@ -714,10 +714,12 @@ export async function POST(request: Request) {
     ? (initial_status === "on_queue" ? "on_queue" : "pending")
     : (initial_status ?? "pending");
 
-  // A VA who works only for a client: whatever they create is that client's
-  // work — never an agency task under one of our accounts or objectives.
+  // Anyone on staff working for a client team right now ("Working for") —
+  // a VA, or an admin/specialist who joined that team: whatever they create
+  // is that client's work — never an agency task under one of our accounts
+  // or objectives — and only that team's people can be assigned to it.
   let clientOnlyOrgId: string | null = null;
-  if (isVaPost && !isPermittedPost) {
+  if (!isClientPost) {
     const scope = await vaBoardScope(adminSupabase, user.id);
     if (scope.clientOnly) {
       if (scope.orgIds.length === 0) {
@@ -728,6 +730,23 @@ export async function POST(request: Request) {
         const { data: proj } = await adminSupabase.from("projects").select("organization_id").eq("id", project_id).maybeSingle();
         if (!proj || proj.organization_id !== clientOnlyOrgId) {
           return Response.json({ error: "That objective isn't part of your client's team." }, { status: 403 });
+        }
+      }
+      if (parent_task_id) {
+        const { data: parent } = await adminSupabase.from("assigned_tasks").select("organization_id").eq("id", parent_task_id).maybeSingle();
+        if (!parent || parent.organization_id !== clientOnlyOrgId) {
+          return Response.json({ error: "That parent task isn't part of your client's team." }, { status: 403 });
+        }
+      }
+      if (va_ids.length > 0) {
+        const { data: members } = await adminSupabase
+          .from("organization_members")
+          .select("va_id")
+          .eq("organization_id", clientOnlyOrgId)
+          .eq("status", "active");
+        const allowed = new Set((members ?? []).map((m) => m.va_id as string));
+        if (va_ids.some((id) => !allowed.has(id))) {
+          return Response.json({ error: "You can only assign this client's tasks to people on its team." }, { status: 403 });
         }
       }
     }

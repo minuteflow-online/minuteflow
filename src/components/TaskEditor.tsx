@@ -877,13 +877,14 @@ const TaskEditor = forwardRef<TaskEditorHandle, TaskEditorProps>(function TaskEd
   const [converting, setConverting] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  // A VA who works only for a client (task-form-options says so): like a
-  // client, they name their own task — the agency task library isn't theirs —
-  // and the server files it under their client team.
+  // Someone working for a client team right now (task-form-options says so,
+  // place=1 = follow "Working for"): like a client, they name their own task —
+  // the agency's accounts and task library aren't that client's — and the
+  // server files it under that client team.
   const [clientOnlyVa, setClientOnlyVa] = useState(false);
 
   useEffect(() => {
-    fetch("/api/task-form-options", { cache: "no-store" })
+    fetch("/api/task-form-options?place=1", { cache: "no-store" })
       .then((r) => r.json())
       .then((d) => {
         setClientOnlyVa(Boolean(d.clientOnly));
