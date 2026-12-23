@@ -42,10 +42,44 @@ export async function GET(request: Request) {
   // A VA who works only for a client never sees the agency's accounts,
   // projects or task library — those are our clients' names. Their forms
   // offer their own client team(s) instead ("Your Clients"). Staff on a client
-  // team get the same on their own Log an Activity form (place=1) while working
-  // for that client; the admin forms that use this route keep the agency list.
-  if ((isVA || searchParams.get("place") === "1") && (await vaBoardScope(serviceClient(), user.id)).clientOnly) {
-    return Response.json({ accounts: [], projects: [], tasksByProject: {}, clientMap: {}, clientOnly: true });
+  // team get the same on forms that ask with place=1 (Log an Activity, the task
+  // editor, the Productivity pages) while working for that client; forms that
+  // edit existing logs don't ask, since your own logs span every place.
+  if (isVA || searchParams.get("place") === "1") {
+    const admin = serviceClient();
+    const scope = await vaBoardScope(admin, user.id);
+    if (scope.clientOnly) {
+      // Their pick list is that client team's own task bank (the client keeps
+      // it in Admin → Projects & Tasks): Project → Task, the client's
+      // counterpart of the agency's Account → Project → Task.
+      const orgId = scope.orgIds[0] ?? null;
+      const [{ data: bankProjects }, { data: bankTasks }] = orgId
+        ? await Promise.all([
+            admin
+              .from("org_projects")
+              .select("id, name, sort_order, is_active")
+              .eq("organization_id", orgId)
+              .eq("is_active", true)
+              .order("sort_order")
+              .order("name"),
+            admin
+              .from("org_task_library")
+              .select("id, project_id, task_name, details, category, planned_minutes, sort_order, is_active")
+              .eq("organization_id", orgId)
+              .eq("is_active", true)
+              .order("sort_order")
+              .order("task_name"),
+          ])
+        : [{ data: [] }, { data: [] }];
+      return Response.json({
+        accounts: [],
+        projects: [],
+        tasksByProject: {},
+        clientMap: {},
+        clientOnly: true,
+        bank: { projects: bankProjects ?? [], tasks: bankTasks ?? [] },
+      });
+    }
   }
   const isProjectBasedVA = isVA && normalizePosition(profile?.position) === "Project Based";
 

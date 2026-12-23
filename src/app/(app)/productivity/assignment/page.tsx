@@ -702,7 +702,7 @@ export default function TaskListPage() {
 
   const fetchFormOptions = useCallback(async () => {
     try {
-      const res = await fetch("/api/task-form-options", { cache: "no-store" });
+      const res = await fetch("/api/task-form-options?place=1", { cache: "no-store" });
       if (!res.ok) return;
       const data = await res.json();
       if (data.accounts?.length > 0) setFormAccounts(data.accounts);
