@@ -22,3 +22,18 @@ export function postBreakGapDecision(
   if (!session || alreadyChecked) return { markChecked: false, run: false };
   return { markChecked: true, run: Boolean(session.clocked_in) && !session.active_task };
 }
+
+/**
+ * Whether the net may resume this log — the latest finished one that isn't a
+ * Break or the Clocked Out marker.
+ *
+ * Right after Clock In that log is the zero-length "Clocked In" marker, and
+ * there's nothing to resume: a fresh clock-in lands with no active task by
+ * design (Toni, 2026-11-04). Resuming the marker anyway opened a running
+ * "Clocked In" entry with no client on it — so time spent working for a client
+ * before the first task was counted as agency time, and the first Start asked
+ * "switching from the agency…?" (live test, 2026-12-23).
+ */
+export function isResumableLog(log: { category?: string | null } | null | undefined): boolean {
+  return Boolean(log) && log!.category !== "Clock In";
+}

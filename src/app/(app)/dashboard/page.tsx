@@ -17,7 +17,7 @@ import ProjectSidebar, { type QuickActionMapping } from "@/components/ProjectSid
 import DashboardMessagePanel from "@/components/DashboardMessagePanel";
 import ClaimableTasksColumn from "@/components/ClaimableTasksColumn";
 import TaskWidgetsTabs from "@/components/TaskWidgetsTabs";
-import { postBreakGapDecision } from "@/lib/postBreakGapCheck";
+import { isResumableLog, postBreakGapDecision } from "@/lib/postBreakGapCheck";
 import AssignedTasksWidget from "@/components/AssignedTasksWidget";
 import AvailableTasksWidget from "@/components/AvailableTasksWidget";
 import GapFillModal from "@/components/GapFillModal";
@@ -1375,6 +1375,9 @@ export default function DashboardPage() {
       if (cancelled || !lastLogs || lastLogs.length === 0) return;
 
       const lastLog = lastLogs[0] as TimeLog;
+      // Just clocked in (the last entry is the Clocked In marker): nothing to
+      // resume — stay clocked in with no task, as a fresh clock-in should.
+      if (!isResumableLog(lastLog)) return;
 
       // A task the VA already marked Completed has nothing to resume —
       // silently reopening it as a fresh, ongoing log would duplicate

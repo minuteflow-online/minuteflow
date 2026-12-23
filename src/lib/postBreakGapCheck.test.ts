@@ -1,5 +1,18 @@
 import { describe, it, expect } from "vitest";
-import { postBreakGapDecision } from "@/lib/postBreakGapCheck";
+import { isResumableLog, postBreakGapDecision } from "@/lib/postBreakGapCheck";
+
+describe("isResumableLog", () => {
+  it("never resumes the Clocked In marker", () => {
+    expect(isResumableLog({ category: "Clock In" })).toBe(false);
+  });
+  it("resumes a real task", () => {
+    expect(isResumableLog({ category: "Task" })).toBe(true);
+    expect(isResumableLog({ category: null })).toBe(true);
+  });
+  it("has nothing to resume without a log", () => {
+    expect(isResumableLog(null)).toBe(false);
+  });
+});
 
 describe("postBreakGapDecision", () => {
   it("does nothing until a session has loaded", () => {
