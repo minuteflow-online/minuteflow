@@ -28,7 +28,7 @@ import {
 } from "@/lib/utils";
 import ClientBadge from "@/components/ClientBadge";
 import { useWorkPlace } from "@/hooks/useWorkPlace";
-import { filterToPlace, peopleInPlace } from "@/lib/workPlace";
+import { AGENCY_PLACE, filterToPlace, inPlace, peopleInPlace } from "@/lib/workPlace";
 
 /* ── Types ────────────────────────────────────────────────── */
 
@@ -289,6 +289,12 @@ export default function TimeLogPage() {
   // Client work carries a ClientBadge. A team view still follows the place.
   const ownLogsOnly = !isAdminOrManager || (!!selectedVA && selectedVA === currentUserId);
   const logsPlace = ownLogsOnly ? null : workPlace.place;
+
+  // Your own logs can be narrowed to one place you work for ("all" = every
+  // place, "agency", or a client team's id) — easier to check one client's
+  // time. A team view already follows "Working for", so it's ignored there.
+  const [placeFilter, setPlaceFilter] = useState<string>("all");
+  const activePlaceFilter = ownLogsOnly ? placeFilter : "all";
   // Coordinator sees every VA's time entries (rides on isAdminOrManager above)
   // but is view-only here — no editing, creating, or CSV-uploading entries.
   const canEditTimeLogs = isAdminOrManager && role !== "coordinator";
@@ -614,6 +620,26 @@ export default function TimeLogPage() {
     setAnchorDate(new Date());
   }
 
+  /* ── Place picker (your own logs only) ─────────────────── */
+
+  // Every place you can work for, plus any client team found in these logs
+  // that you're no longer on (named after the log's account).
+  const placeOptions = useMemo(() => {
+    const byKey = new Map<string, string>();
+    for (const o of workPlace.options) byKey.set(o.id ?? "agency", o.name);
+    for (const l of logs) {
+      if (l.organization_id && !byKey.has(l.organization_id)) byKey.set(l.organization_id, l.account || "Client");
+      if (!l.organization_id && !byKey.has("agency")) byKey.set("agency", "Agency");
+    }
+    return Array.from(byKey, ([value, label]) => ({ value, label }));
+  }, [workPlace.options, logs]);
+
+  const placeLogs = useMemo(() => {
+    if (activePlaceFilter === "all") return logs;
+    const place = activePlaceFilter === "agency" ? AGENCY_PLACE : { agency: false, orgId: activePlaceFilter };
+    return logs.filter((l) => inPlace(place, l.organization_id));
+  }, [logs, activePlaceFilter]);
+
   /* ── Week overview data ────────────────────────────────── */
 
   const weekDays: WeekDay[] = useMemo(() => {
@@ -623,7 +649,7 @@ export default function TimeLogPage() {
       const dStr = dayStrs[i];
       const dateNum = parseInt(dStr.split("-")[2], 10); // day-of-month from TZ-aware string
       const fullDate = dateFromDateStr(dStr, orgTimezone); // Date object that maps to this date in TZ
-      const dayLogs = logs.filter((l) => l.start_time && logDay(l, orgTimezone) === dStr);
+      const dayLogs = placeLogs.filter((l) => l.start_time && logDay(l, orgTimezone) === dStr);
       // The day's paid hours by the paystub's own rule (lib/payrollHours),
       // so this card reads the same as that day's line on the paystub and Team.
       const billableMs = sumPayrollMs(dayLogs, null);
@@ -636,19 +662,19 @@ export default function TimeLogPage() {
         isToday: dStr === todayStr,
       };
     });
-  }, [logs, anchorDate, orgTimezone]);
+  }, [placeLogs, anchorDate, orgTimezone]);
 
   /* ── Filtered entries for current view ─────────────────── */
 
   const filteredLogs = useMemo(() => {
     // Every view filters by shift date, so a day here totals what the paystub
     // pays for that day.
-    return logs.filter((l) => {
+    return placeLogs.filter((l) => {
       if (!l.start_time) return false;
       const day = logDay(l, orgTimezone);
       return day >= fromDay && day <= toDay;
     });
-  }, [logs, fromDay, toDay, orgTimezone]);
+  }, [placeLogs, fromDay, toDay, orgTimezone]);
 
   /* ── Reset column filters when the date range changes ──── */
 
@@ -1261,6 +1287,20 @@ export default function TimeLogPage() {
             }}
             className="rounded-lg border border-sand bg-white px-3 py-1.5 text-xs font-semibold text-walnut outline-none transition-colors hover:border-terracotta focus:border-terracotta"
           />
+        )}
+
+        {ownLogsOnly && placeOptions.length > 1 && (
+          <select
+            aria-label="Show time for"
+            value={placeFilter}
+            onChange={(e) => setPlaceFilter(e.target.value)}
+            className="rounded-lg border border-sand bg-white px-3 py-1.5 text-xs font-semibold text-walnut outline-none transition-colors hover:border-terracotta focus:border-terracotta"
+          >
+            <option value="all">All places</option>
+            {placeOptions.map((o) => (
+              <option key={o.value} value={o.value}>{o.label}</option>
+            ))}
+          </select>
         )}
 
         <div className="ml-auto flex gap-1">
