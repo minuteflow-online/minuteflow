@@ -766,10 +766,11 @@ export async function POST(request: Request) {
       .maybeSingle();
     clientOrgName = (org?.name as string | null) ?? null;
   }
-  // A client may file the task under one of its own task-bank projects
-  // (org_projects); anything else — or a VA's own client task — is "Client Work".
+  // A client's task — or one staff create while working for that client —
+  // may be filed under one of the client's task-bank projects (org_projects);
+  // anything else is "Client Work".
   let clientProjectName = "Client Work";
-  if (isClientPost && labelOrgId && typeof project === "string" && project.trim()) {
+  if (labelOrgId && typeof project === "string" && project.trim()) {
     const { data: bankProject } = await adminSupabase
       .from("org_projects")
       .select("name")

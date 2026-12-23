@@ -253,12 +253,14 @@ type BankTask = {
 };
 
 const OWN_TASK = "__own__";
+const KEPT_TASK = "__kept__";
 
 /**
- * Basics for a client: Project → Task from their own task bank (Admin →
- * Projects & Tasks), the client's counterpart of staff's Account → Project →
- * Task. "No project" lists the bank's unfiled tasks. A task that isn't in the
- * bank can still be typed in ("+ Type a new task").
+ * Basics from a client's task bank (Admin → Projects & Tasks): Project → Task,
+ * the client's counterpart of staff's Account → Project → Task. "No project"
+ * lists the bank's unfiled tasks. The client can also type a task that isn't
+ * in the bank ("+ Type a new task"); staff working for the client only choose
+ * (allowTyping false), like they do from the agency library.
  */
 function ClientBankBasics({
   projects,
@@ -266,6 +268,7 @@ function ClientBankBasics({
   project,
   taskName,
   typingOwn,
+  allowTyping = true,
   readOnly,
   labelClass,
   inputClass,
@@ -281,6 +284,7 @@ function ClientBankBasics({
   project: string;
   taskName: string;
   typingOwn: boolean;
+  allowTyping?: boolean;
   readOnly: boolean;
   labelClass: string;
   inputClass: string;
@@ -296,7 +300,10 @@ function ClientBankBasics({
   const picked = options.find((t) => t.task_name === taskName) ?? null;
   // Typing a new name: chosen on purpose, nothing in the bank to pick, or an
   // existing task whose name isn't in the bank.
-  const ownName = typingOwn || options.length === 0 || (!picked && taskName.trim() !== "");
+  const ownName = allowTyping && (typingOwn || options.length === 0 || (!picked && taskName.trim() !== ""));
+  // Choose-only: an existing task whose name isn't in the bank (any more)
+  // keeps showing as its own option rather than being blanked.
+  const keptName = !allowTyping && !picked && taskName.trim() !== "" ? taskName : null;
   return (
     <>
       <div>
@@ -315,12 +322,13 @@ function ClientBankBasics({
       </div>
       <div>
         <label className={labelClass}>Task Name</label>
-        {options.length > 0 && (
+        {(options.length > 0 || !allowTyping) && (
           <select
-            value={picked ? String(picked.id) : ownName ? OWN_TASK : ""}
+            value={picked ? String(picked.id) : ownName ? OWN_TASK : keptName ? KEPT_TASK : ""}
             onChange={(e) => {
               const value = e.target.value;
               if (value === OWN_TASK) return onTypeOwn();
+              if (value === KEPT_TASK) return;
               const task = options.find((t) => String(t.id) === value);
               if (task) onPick(task);
               else onTaskName("");
@@ -328,11 +336,12 @@ function ClientBankBasics({
             disabled={readOnly}
             className={requiredInputClass(!needsTaskName || ownName)}
           >
-            <option value="">Select task...</option>
+            <option value="">{options.length > 0 || keptName ? "Select task..." : "No tasks in this project yet"}</option>
+            {keptName && <option value={KEPT_TASK}>{keptName}</option>}
             {options.map((t) => (
               <option key={t.id} value={String(t.id)}>{t.task_name}</option>
             ))}
-            <option value={OWN_TASK}>+ Type a new task</option>
+            {allowTyping && <option value={OWN_TASK}>+ Type a new task</option>}
           </select>
         )}
         {ownName && (
@@ -878,9 +887,9 @@ const TaskEditor = forwardRef<TaskEditorHandle, TaskEditorProps>(function TaskEd
   const [error, setError] = useState<string | null>(null);
 
   // Someone working for a client team right now (task-form-options says so,
-  // place=1 = follow "Working for"): like a client, they name their own task —
-  // the agency's accounts and task library aren't that client's — and the
-  // server files it under that client team.
+  // place=1 = follow "Working for"): the agency's accounts and task library
+  // aren't that client's, so they choose Project → Task from the client's
+  // task bank instead, and the server files it under that client team.
   const [clientOnlyVa, setClientOnlyVa] = useState(false);
 
   useEffect(() => {
@@ -888,6 +897,10 @@ const TaskEditor = forwardRef<TaskEditorHandle, TaskEditorProps>(function TaskEd
       .then((r) => r.json())
       .then((d) => {
         setClientOnlyVa(Boolean(d.clientOnly));
+        if (d.clientOnly && d.bank) {
+          setBankProjects(d.bank.projects ?? []);
+          setBankTasks(d.bank.tasks ?? []);
+        }
         setAccounts(d.accounts ?? []);
         setFormProjects(d.projects ?? []);
         setTasksByProject(d.tasksByProject ?? {});
@@ -1958,13 +1971,14 @@ const TaskEditor = forwardRef<TaskEditorHandle, TaskEditorProps>(function TaskEd
         </div>
       )}
       <Section title="Basics" {...accordionProps("basics")} warning={missingBasics}>
-        {viewerRole === "client" ? (
+        {viewerRole === "client" || clientOnlyVa ? (
           <ClientBankBasics
             projects={bankProjects}
             tasks={bankTasks}
             project={project}
             taskName={taskName}
             typingOwn={typingOwnTask}
+            allowTyping={viewerRole === "client"}
             readOnly={readOnly}
             labelClass={labelClass}
             inputClass={inputClass}
@@ -1991,19 +2005,6 @@ const TaskEditor = forwardRef<TaskEditorHandle, TaskEditorProps>(function TaskEd
               if (t.planned_minutes && !plannedDuration) setPlannedDuration(formatMinutesInput(t.planned_minutes));
             }}
           />
-        ) : clientOnlyVa ? (
-          // A VA who works only for a client has no task library of their
-          // own (the bank is the client's) — they name their own task.
-          <div>
-            <label className={labelClass}>Task Name</label>
-            <input
-              value={taskName}
-              onChange={(e) => setTaskName(e.target.value)}
-              disabled={readOnly}
-              placeholder="What needs doing?"
-              className={requiredInputClass(!needsTaskName)}
-            />
-          </div>
         ) : (
         <>
         <div>
