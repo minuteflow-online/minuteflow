@@ -25,7 +25,7 @@ export type WorkContext = {
 };
 
 export async function getWorkContext(admin: AdminClient, userId: string): Promise<WorkContext> {
-  const [scope, { data: session }, { data: orgs }, { data: settings }] = await Promise.all([
+  const [scope, { data: session }, { data: orgs }, { data: settings }, { data: coadminOf }] = await Promise.all([
     vaWorkScope(admin, userId),
     admin.from("sessions").select("active_org_id, active_task").eq("user_id", userId).maybeSingle(),
     admin
@@ -34,14 +34,22 @@ export async function getWorkContext(admin: AdminClient, userId: string): Promis
       .eq("va_id", userId)
       .eq("status", "active"),
     admin.from("organization_settings").select("org_name").limit(1).maybeSingle(),
+    // Clients they co-admin from their own account (organization_coadmins).
+    admin
+      .from("organization_coadmins")
+      .select("organization_id, organizations(name)")
+      .eq("profile_id", userId)
+      .eq("status", "active"),
   ]);
 
-  const clients: WorkPlace[] = (orgs ?? [])
-    .map((m) => ({
-      id: m.organization_id as string,
-      name: (m.organizations as unknown as { name?: string } | null)?.name ?? "Client team",
-    }))
-    .sort((a, b) => a.name.localeCompare(b.name));
+  const byId = new Map<string, WorkPlace>();
+  for (const m of [...(orgs ?? []), ...(coadminOf ?? [])]) {
+    const id = m.organization_id as string;
+    if (!byId.has(id)) {
+      byId.set(id, { id, name: (m.organizations as unknown as { name?: string } | null)?.name ?? "Client team" });
+    }
+  }
+  const clients: WorkPlace[] = [...byId.values()].sort((a, b) => a.name.localeCompare(b.name));
 
   return buildWorkContext({
     agencyName: (settings?.org_name as string | null) || "CoVAP",

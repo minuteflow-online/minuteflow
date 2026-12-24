@@ -111,7 +111,8 @@ export default function ClientAssignTaskPanel({
     }
     setSaving(true);
     setError("");
-    const res = await fetch("/api/assigned-tasks", {
+    // asClientAdmin: a co-admin from their own account assigns as this client (ignored for client logins).
+    const res = await fetch("/api/assigned-tasks?asClientAdmin=1", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
@@ -156,7 +157,7 @@ export default function ClientAssignTaskPanel({
           </p>
         </div>
         <Link
-          href="/client/admin?tab=team"
+          href="?tab=team"
           className="shrink-0 px-3 py-1.5 rounded-lg bg-sage text-white text-[11px] font-semibold hover:bg-sage/90 transition-colors"
         >
           Invite a VA

@@ -53,6 +53,8 @@ type TopNavProps = {
   };
   /** Working for a client team ("Working for"): Admin is agency-only, so its tab hides. */
   adminLocked?: boolean;
+  /** Working for a client they co-admin from their own account: Admin opens that client's Admin (/manage-client). */
+  coadminOfPlace?: boolean;
 };
 
 function Clock() {
@@ -123,7 +125,7 @@ function DoorIcon({ className }: { className?: string }) {
   );
 }
 
-export default function TopNav({ user, adminLocked = false }: TopNavProps) {
+export default function TopNav({ user, adminLocked = false, coadminOfPlace = false }: TopNavProps) {
   const pathname = usePathname();
   const supabase = createClient();
 
@@ -200,13 +202,15 @@ export default function TopNav({ user, adminLocked = false }: TopNavProps) {
   // to be role-gated here (Team) moved under Monitoring's own sub-nav, which
   // does its own role check (see (monitoring)/layout.tsx).
   const navItems = allNavItems;
-  const showAdminLink = !adminLocked && (hasBroadAdminAccess(user) || (user.admin_permissions?.length ?? 0) > 0);
+  const agencyAdmin = !adminLocked && (hasBroadAdminAccess(user) || (user.admin_permissions?.length ?? 0) > 0);
+  const adminHref = coadminOfPlace ? "/manage-client" : "/admin";
+  const showAdminLink = coadminOfPlace || agencyAdmin;
   // Phones get the links in a menu (MobileNavMenu); the switcher moves in there
   // too, and must exist only once since it keeps its own state.
   const isPhone = useIsPhone();
   const mobileItems: MobileNavItem[] = [
     ...navItems.map((item) => ({ label: item.label, href: item.href, active: pathname.startsWith(item.href) })),
-    ...(showAdminLink ? [{ label: "Admin", href: "/admin", active: pathname.startsWith("/admin") }] : []),
+    ...(showAdminLink ? [{ label: "Admin", href: adminHref, active: pathname.startsWith(adminHref) }] : []),
   ];
 
   const handleLogoutClick = useCallback(async () => {
@@ -510,9 +514,9 @@ export default function TopNav({ user, adminLocked = false }: TopNavProps) {
                 Admin → Clients & Billing → Client Accounts, the same list. */}
             {showAdminLink && (
               <Link
-                href="/admin"
+                href={adminHref}
                 className={`whitespace-nowrap rounded-md px-1.5 py-1.5 text-[13px] font-medium transition-colors xl:px-3 xl:text-sm ${
-                  pathname.startsWith("/admin")
+                  pathname.startsWith(adminHref)
                     ? "bg-terracotta-soft text-terracotta"
                     : "text-bark hover:bg-parchment hover:text-espresso"
                 }`}

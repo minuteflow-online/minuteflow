@@ -2,7 +2,7 @@
 
 import { Suspense, useEffect, useState } from "react";
 import Link from "next/link";
-import { useSearchParams } from "next/navigation";
+import { usePathname, useSearchParams } from "next/navigation";
 import ClientAdminOverview from "@/components/ClientAdminOverview";
 import ClientLiveTeamMonitor from "@/components/ClientLiveTeamMonitor";
 import ClientScreenshotsPanel from "@/components/ClientScreenshotsPanel";
@@ -231,6 +231,8 @@ function ClientAdminPanel({ initialTab }: { initialTab: ClientAdminTab }) {
   const [menuOpen, setMenuOpen] = useState(false);
   const [expanded, setExpanded] = useState<Set<string>>(new Set(["activity", "work", "billing", "team"]));
   const [refreshKey, setRefreshKey] = useState(0);
+  // Also served at /manage-client to a co-admin from their own account, whose home is the staff dashboard.
+  const homeHref = usePathname()?.startsWith("/manage-client") ? "/dashboard" : "/client";
   const [timezone, setTimezone] = useState("UTC");
   const [clock, setClock] = useState("");
 
@@ -347,7 +349,7 @@ function ClientAdminPanel({ initialTab }: { initialTab: ClientAdminTab }) {
 
         <div className="px-3 py-3 border-t border-white/10">
           <Link
-            href="/client"
+            href={homeHref}
             className="flex items-center gap-2 rounded-lg px-3 py-2 text-[12px] text-white/60 transition-all hover:bg-white/10 hover:text-white"
           >
             <svg className="h-3.5 w-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5">
