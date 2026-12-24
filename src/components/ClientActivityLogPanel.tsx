@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import ActivityLog from "@/components/ActivityLog";
 import { createClient } from "@/lib/supabase/client";
 import type { TimeLog, Profile } from "@/types/database";
+import { fetchClientTeamContext } from "@/lib/clientTeamContext";
 
 // Same window the admin/VA dashboard's own Activity Log uses.
 const ACTIVITY_LOOKBACK_DAYS = 14;
@@ -26,8 +27,8 @@ export default function ClientActivityLogPanel() {
         const supabase = createClient();
         // Names + timezone come from the server: a client can't read other
         // people's profiles (or the company settings) directly.
-        const [contextRes, userResult, logsResult] = await Promise.all([
-          fetch("/api/client-admin/team-context", { cache: "no-store" }),
+        const [contextData, userResult, logsResult] = await Promise.all([
+          fetchClientTeamContext<{ timezone?: string; people?: Profile[] }>(),
           supabase.auth.getUser(),
           supabase
             .from("time_logs")
@@ -35,9 +36,7 @@ export default function ClientActivityLogPanel() {
             .gte("start_time", activityLogFloorIso())
             .order("start_time", { ascending: false }),
         ]);
-        const context = contextRes.ok
-          ? ((await contextRes.json()) as { timezone?: string; people?: Profile[] })
-          : {};
+        const context = contextData ?? {};
         if (context.timezone) setOrgTimezone(context.timezone);
         setViewerId(userResult.data.user?.id ?? "");
         const rows = (logsResult.data ?? []) as TimeLog[];

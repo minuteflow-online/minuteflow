@@ -33,6 +33,7 @@ import { BUDGET_WARN_THRESHOLD, shiftHoursFromProfile, workDaysFromProfile, week
 import { useUrlTab } from "@/hooks/useUrlTab";
 import { useWorkPlace } from "@/hooks/useWorkPlace";
 import { filterToPlace } from "@/lib/workPlace";
+import { fetchClientTeamContext } from "@/lib/clientTeamContext";
 
 type TeamMember = {
   id: string;
@@ -469,7 +470,7 @@ export default function ProductivityCalendarPage() {
       // the client-admin route instead.
       if (profile?.role === "client") {
         try {
-          const ctx = await fetch("/api/client-admin/team-context", { cache: "no-store" }).then((r) => (r.ok ? r.json() : null));
+          const ctx = await fetchClientTeamContext();
           if (ctx?.timezone) setOrgTimezone(ctx.timezone);
         } catch {
           // keep UTC

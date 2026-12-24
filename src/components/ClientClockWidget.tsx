@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { createClient } from "@/lib/supabase/client";
 import SessionBanner, { type SessionState } from "@/components/SessionBanner";
 import type { ClientClockSession } from "@/types/database";
+import { fetchClientTeamContext } from "@/lib/clientTeamContext";
 
 function greetingFor(timezone: string): string {
   const h = parseInt(
@@ -33,12 +34,9 @@ export default function ClientClockWidget({ fullName, orgName }: { fullName: str
   const [timezone, setTimezone] = useState("UTC");
 
   useEffect(() => {
-    fetch("/api/client-admin/team-context", { cache: "no-store" })
-      .then((r) => (r.ok ? r.json() : null))
-      .then((d: { timezone?: string } | null) => {
-        if (d?.timezone) setTimezone(d.timezone);
-      })
-      .catch(() => {});
+    void fetchClientTeamContext().then((d) => {
+      if (d?.timezone) setTimezone(d.timezone);
+    });
   }, []);
 
   const applySession = useCallback((s: ClientClockSession | null) => {

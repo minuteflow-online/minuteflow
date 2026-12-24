@@ -9,6 +9,7 @@ import AvatarUpload from "@/components/AvatarUpload";
 import ReportIssueModal, { BugIcon } from "@/components/ReportIssueModal";
 import MobileNavMenu from "@/components/MobileNavMenu";
 import { getTimezoneAbbr } from "@/lib/utils";
+import { fetchClientTeamContext } from "@/lib/clientTeamContext";
 
 /*
  * The client area's top bar — a copy of the staff TopNav's look (same
@@ -37,12 +38,9 @@ function Clock() {
   const [time, setTime] = useState("");
 
   useEffect(() => {
-    fetch("/api/client-admin/team-context", { cache: "no-store" })
-      .then((r) => (r.ok ? r.json() : null))
-      .then((d: { timezone?: string } | null) => {
-        if (d?.timezone) setTimezone(d.timezone);
-      })
-      .catch(() => {});
+    void fetchClientTeamContext().then((d) => {
+      if (d?.timezone) setTimezone(d.timezone);
+    });
   }, []);
 
   useEffect(() => {

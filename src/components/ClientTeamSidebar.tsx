@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import TeamSidebar from "@/components/TeamSidebar";
 import type { Profile, Session, TimeLog } from "@/types/database";
+import { fetchClientTeamContext } from "@/lib/clientTeamContext";
 
 type MonitorMember = {
   profile: { id: string; full_name: string | null };
@@ -33,7 +34,7 @@ export default function ClientTeamSidebar() {
     const load = async () => {
       const [monitor, ctx] = await Promise.all([
         fetch("/api/client-admin/team-monitor", { cache: "no-store" }).then((r) => r.json()).catch(() => ({})),
-        fetch("/api/client-admin/team-context", { cache: "no-store" }).then((r) => r.json()).catch(() => ({})),
+        fetchClientTeamContext().then((d) => d ?? {}),
       ]);
       if (cancelled) return;
       setMembers((monitor.members ?? []) as MonitorMember[]);
