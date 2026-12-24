@@ -2694,7 +2694,9 @@ export default function ProductivityCalendarPage() {
     <div className="space-y-4">
       {/* Toolbar */}
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="flex items-center gap-1">
+        {/* Wraps onto a second line on a phone instead of running off the
+            screen; on wider screens it all fits on one line as before. */}
+        <div className="flex flex-wrap items-center gap-1">
           <button
             type="button"
             onClick={() => setViewMode("month")}
@@ -2757,7 +2759,7 @@ export default function ProductivityCalendarPage() {
           {/* Only in Range view — two more date boxes sitting next to "jump to
               date" the rest of the time would just be three ambiguous inputs. */}
           {viewMode === "range" && (
-            <span className="ml-1 flex items-center gap-1">
+            <span className="ml-1 flex flex-wrap items-center gap-1">
               <span className="text-[10px] font-semibold uppercase tracking-wide text-walnut">From</span>
               <input
                 type="date"
@@ -2791,7 +2793,10 @@ export default function ProductivityCalendarPage() {
             </button>
 
             {showFilters && (
-              <div className="absolute right-0 z-20 mt-2 w-72 rounded-xl border border-sand bg-white p-4 shadow-lg space-y-3">
+              // On a phone the Filters button sits at the left of its row, so
+              // the panel opens rightward from it; from md up it hangs left
+              // from the button's right edge as before.
+              <div className="absolute left-0 md:left-auto md:right-0 z-20 mt-2 w-72 max-w-[calc(100vw-2rem)] rounded-xl border border-sand bg-white p-4 shadow-lg space-y-3">
                 <div className="flex items-center justify-between">
                   <h4 className="text-[11px] font-bold text-espresso uppercase tracking-wide">Filters</h4>
                   <button onClick={clearAllFilters} className="text-[10px] font-semibold text-terracotta hover:underline cursor-pointer">
