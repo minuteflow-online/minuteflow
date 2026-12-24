@@ -124,6 +124,37 @@ interface PaystubSnapshot {
   exchange_rate?: number | null;
 }
 
+/** Header checkbox for an Output Based Tasks table — checks or clears every
+ *  row that can be toggled; shows a dash when only some are checked. */
+function OutputSelectAll({
+  items,
+  isChecked,
+  onSet,
+}: {
+  items: FixedAssignment[];
+  isChecked: (item: FixedAssignment) => boolean;
+  onSet: (on: boolean) => void;
+}) {
+  const ref = useRef<HTMLInputElement>(null);
+  const toggleable = items.filter((item) => item.status !== "completed");
+  const checkedCount = toggleable.filter(isChecked).length;
+  const all = toggleable.length > 0 && checkedCount === toggleable.length;
+  const some = checkedCount > 0 && !all;
+  useEffect(() => {
+    if (ref.current) ref.current.indeterminate = some;
+  }, [some]);
+  return (
+    <input
+      ref={ref}
+      type="checkbox"
+      checked={all}
+      disabled={toggleable.length === 0}
+      onChange={() => onSet(!all)}
+      title={all ? "Uncheck all" : "Check all"}
+    />
+  );
+}
+
 /** One Output Based Task row: checkbox (locked on for Completed items),
  *  status badge, an Approve action for anything not yet Completed, and a
  *  Paid action for work already paid some other way (with a note that is
@@ -1052,6 +1083,19 @@ export default function PaystubTab({ profiles, orgTimezone, orgName }: Props) {
     ? outputTaskItems.filter((a) => a.date && a.date.slice(0, 10) < range.start)
     : [];
   const isOutputItemChecked = (item: FixedAssignment) => item.status === "completed" || includedOutputItemIds.has(item.id);
+  // Header checkbox: ticks (or clears) every not-yet-Completed item in one
+  // table. Completed items stay locked on either way.
+  const setAllOutputItems = (items: FixedAssignment[], on: boolean) => {
+    setIncludedOutputItemIds((prev) => {
+      const next = new Set(prev);
+      for (const item of items) {
+        if (item.status === "completed") continue;
+        if (on) next.add(item.id);
+        else next.delete(item.id);
+      }
+      return next;
+    });
+  };
   const toggleIncludedOutputItem = (id: number) => {
     setIncludedOutputItemIds((prev) => {
       const next = new Set(prev);
@@ -1532,7 +1576,9 @@ export default function PaystubTab({ profiles, orgTimezone, orgName }: Props) {
                     <table className="w-full text-xs">
                       <thead>
                         <tr className="text-bark/40 border-b border-linen">
-                          <th className="text-left pb-1.5 font-semibold w-6"></th>
+                          <th className="text-left pb-1.5 font-semibold w-6">
+                            <OutputSelectAll items={currentPeriodOutputItems} isChecked={isOutputItemChecked} onSet={(on) => setAllOutputItems(currentPeriodOutputItems, on)} />
+                          </th>
                           <th className="text-left pb-1.5 font-semibold">Task</th>
                           <th className="text-left pb-1.5 font-semibold">Status</th>
                           <th className="text-left pb-1.5 font-semibold">First Submitted</th>
@@ -1585,7 +1631,9 @@ export default function PaystubTab({ profiles, orgTimezone, orgName }: Props) {
                           <table className="w-full text-xs">
                             <thead>
                               <tr className="text-bark/40 border-b border-linen">
-                                <th className="text-left pb-1.5 font-semibold w-6"></th>
+                                <th className="text-left pb-1.5 font-semibold w-6">
+                                  <OutputSelectAll items={carriedOverOutputItems} isChecked={isOutputItemChecked} onSet={(on) => setAllOutputItems(carriedOverOutputItems, on)} />
+                                </th>
                                 <th className="text-left pb-1.5 font-semibold">Task</th>
                                 <th className="text-left pb-1.5 font-semibold">Status</th>
                                 <th className="text-left pb-1.5 font-semibold">First Submitted</th>
