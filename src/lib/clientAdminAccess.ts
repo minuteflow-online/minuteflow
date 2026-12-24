@@ -40,23 +40,55 @@ export async function requireClientOrgVaIds(): Promise<
     .eq("id", user.id)
     .single();
 
-  if (profile?.role !== "client" || !profile.organization_id) {
+  const admin = serviceClient();
+  // A client login runs its own org. Anyone else (founder, staff, VA) gets in
+  // only as a co-admin of the client they're working for now ("Working for").
+  const organizationId: string | null =
+    profile?.role === "client"
+      ? ((profile.organization_id as string | null) ?? null)
+      : profile
+        ? await activeCoadminOrgId(admin, user.id)
+        : null;
+  if (!organizationId) {
     return Response.json({ error: "Forbidden" }, { status: 403 });
   }
 
-  const admin = serviceClient();
   const [{ data: members }, { data: org }] = await Promise.all([
     admin
       .from("organization_members")
       .select("va_id")
-      .eq("organization_id", profile.organization_id)
+      .eq("organization_id", organizationId)
       .eq("status", "active"),
-    admin.from("organizations").select("owner_profile_id").eq("id", profile.organization_id).maybeSingle(),
+    admin.from("organizations").select("owner_profile_id").eq("id", organizationId).maybeSingle(),
   ]);
 
   const vaIds = (members ?? []).map((m) => m.va_id as string);
   const ownerId = (org?.owner_profile_id as string | null) ?? null;
-  return { userId: user.id, organizationId: profile.organization_id, vaIds, ownerId, isOwner: ownerId === user.id };
+  return { userId: user.id, organizationId, vaIds, ownerId, isOwner: ownerId === user.id };
+}
+
+/**
+ * Client teams this person co-admins from their own account (founder, staff
+ * or VA — organization_coadmins, Toni 2026-12-24). Their own role never
+ * changes; the powers reach only these clients.
+ */
+export async function coadminOrgIds(admin: AdminClient, userId: string): Promise<string[]> {
+  const { data } = await admin
+    .from("organization_coadmins")
+    .select("organization_id")
+    .eq("profile_id", userId)
+    .eq("status", "active");
+  return (data ?? []).map((r) => r.organization_id as string);
+}
+
+/** The client they co-admin AND are working for now ("Working for"), or null. */
+export async function activeCoadminOrgId(admin: AdminClient, userId: string): Promise<string | null> {
+  const [orgIds, { data: session }] = await Promise.all([
+    coadminOrgIds(admin, userId),
+    admin.from("sessions").select("active_org_id").eq("user_id", userId).maybeSingle(),
+  ]);
+  const stored = (session?.active_org_id as string | null) ?? null;
+  return stored && orgIds.includes(stored) ? stored : null;
 }
 
 export function isResponse(x: unknown): x is Response {
@@ -274,6 +306,8 @@ export async function vaBoardScope(
   ]);
   const stored = (session?.active_org_id as string | null) ?? null;
   if (stored && scope.orgIds.includes(stored)) return { clientOnly: true, orgIds: [stored] };
+  // Working for a client they co-admin (not a VA on): that client's place too.
+  if (stored && (await coadminOrgIds(admin, userId)).includes(stored)) return { clientOnly: true, orgIds: [stored] };
   if (!scope.clientOnly) return { clientOnly: false, orgIds: [] };
   if (scope.orgIds.length <= 1) return { clientOnly: true, orgIds: scope.orgIds };
   const { data: orgs } = await admin.from("organizations").select("id, name").in("id", scope.orgIds);

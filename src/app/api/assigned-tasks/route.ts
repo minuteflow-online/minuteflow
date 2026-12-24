@@ -1,4 +1,4 @@
-import { vaBoardScope } from "@/lib/clientAdminAccess";
+import { activeCoadminOrgId, serviceClient, vaBoardScope } from "@/lib/clientAdminAccess";
 import { filterToPlace } from "@/lib/workPlace";
 import { getStaffPlace } from "@/lib/workPlaceServer";
 import { createClient } from "@/lib/supabase/server";
@@ -570,11 +570,21 @@ export async function POST(request: Request) {
   } = await supabase.auth.getUser();
   if (!user) return Response.json({ error: "Unauthorized" }, { status: 401 });
 
-  const { data: profile } = await supabase
+  const { data: ownProfile } = await supabase
     .from("profiles")
     .select("role, admin_permissions, organization_id")
     .eq("id", user.id)
     .single();
+
+  // The client Admin's Assign Task, used by a co-admin from their own account
+  // (founder, staff or VA) on /manage-client: they assign as that client —
+  // same org checks as the client login — never with their own powers.
+  const asClientAdmin = new URL(request.url).searchParams.get("asClientAdmin") === "1" && ownProfile?.role !== "client";
+  const coadminOrgId = asClientAdmin ? await activeCoadminOrgId(serviceClient(), user.id) : null;
+  if (asClientAdmin && !coadminOrgId) return Response.json({ error: "Forbidden" }, { status: 403 });
+  const profile = coadminOrgId
+    ? { ...ownProfile, role: "client", organization_id: coadminOrgId, admin_permissions: [] as string[] }
+    : ownProfile;
 
   const isVaPost = profile?.role === "va";
   // hasBroadAdminAccess (admin, manager, coordinator, specialist, ceo,

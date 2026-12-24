@@ -2,6 +2,7 @@ import { randomBytes } from "crypto";
 import { requireClientOrgVaIds, serviceClient, isResponse } from "@/lib/clientAdminAccess";
 import { sendResendEmailAlways } from "@/lib/sendEmail";
 import { escapeHtml } from "@/lib/richText";
+import { findAuthUserByEmail, inviteExistingCoadmin } from "@/lib/orgInvites";
 
 export const dynamic = "force-dynamic";
 
@@ -12,25 +13,16 @@ const RESEND_API_KEY = process.env.RESEND_API_KEY!;
  * Co-admins: other people from the client's business who run the org with
  * them. A co-admin is a client login of this same org (no org of their own).
  *
- * POST   { email }  → invite a co-admin. Only a brand-new email: an existing
- *                     MinuteFlow account (staff, VA, another client) is never
- *                     turned into a co-admin. They sign up at
- *                     /signup-client?code=… and land in this org.
+ * POST   { email }  → invite a co-admin. A brand-new email signs up at
+ *                     /signup-client?code=… and lands in this org. An email
+ *                     that already has an account (founder, staff, VA) gets
+ *                     an in-app invite instead (organization_coadmins) and
+ *                     keeps its own role (Toni, 2026-12-24).
  * DELETE { adminId } → owner only: remove a co-admin from the org.
+ * DELETE { coadminId } → remove an existing-account co-admin (owner only
+ *                     once accepted; any admin can cancel a pending one).
  * DELETE { inviteId } → cancel a pending co-admin invite.
  */
-
-async function emailExists(admin: ReturnType<typeof serviceClient>, email: string): Promise<boolean> {
-  const perPage = 1000;
-  for (let page = 1; page <= 50; page++) {
-    const { data, error } = await admin.auth.admin.listUsers({ page, perPage });
-    if (error) throw error;
-    const users = data?.users ?? [];
-    if (users.some((u) => u.email?.toLowerCase() === email)) return true;
-    if (users.length < perPage) return false;
-  }
-  return false;
-}
 
 export async function POST(request: Request) {
   const auth = await requireClientOrgVaIds();
@@ -44,14 +36,28 @@ export async function POST(request: Request) {
   const normalizedEmail = email.trim().toLowerCase();
 
   const admin = serviceClient();
+  let existingUser: Awaited<ReturnType<typeof findAuthUserByEmail>>;
   try {
-    if (await emailExists(admin, normalizedEmail)) {
-      // Nothing is sent to an existing account, but the reply matches a real
-      // invite so it never confirms the email is on MinuteFlow.
-      return Response.json({ success: true, message: coAdminSentMessage(normalizedEmail) });
-    }
+    existingUser = await findAuthUserByEmail(admin, normalizedEmail);
   } catch {
     return Response.json({ error: "Could not check that email right now. Try again." }, { status: 503 });
+  }
+
+  if (existingUser) {
+    const [{ data: org }, { data: inviter }] = await Promise.all([
+      admin.from("organizations").select("name").eq("id", organizationId).maybeSingle(),
+      admin.from("profiles").select("full_name, username").eq("id", userId).maybeSingle(),
+    ]);
+    const result = await inviteExistingCoadmin(admin, {
+      user: existingUser,
+      email: normalizedEmail,
+      organizationId,
+      invitedBy: userId,
+      orgName: (org?.name as string | null) || "a team",
+      inviterName: inviter?.full_name || inviter?.username || "A colleague",
+    });
+    if ("error" in result) return Response.json({ error: result.error }, { status: result.status });
+    return Response.json({ success: true, message: coAdminSentMessage(normalizedEmail) });
   }
 
   const now = new Date().toISOString();
@@ -114,7 +120,7 @@ export async function POST(request: Request) {
 }
 
 function coAdminSentMessage(email: string): string {
-  return `Invite sent to ${email}. If nothing arrives, ask them for a different email.`;
+  return `Invite sent to ${email}. They become a co-admin once they accept it.`;
 }
 
 export async function DELETE(request: Request) {
@@ -122,11 +128,29 @@ export async function DELETE(request: Request) {
   if (isResponse(auth)) return auth;
   const { organizationId, isOwner, ownerId } = auth;
 
-  const { adminId, inviteId } = ((await request.json().catch(() => null)) ?? {}) as {
+  const { adminId, inviteId, coadminId } = ((await request.json().catch(() => null)) ?? {}) as {
     adminId?: unknown;
     inviteId?: unknown;
+    coadminId?: unknown;
   };
   const admin = serviceClient();
+
+  if (typeof coadminId === "string") {
+    const { data: row } = await admin
+      .from("organization_coadmins")
+      .select("id, status")
+      .eq("id", coadminId)
+      .eq("organization_id", organizationId)
+      .maybeSingle();
+    if (!row) return Response.json({ error: "Co-admin not found" }, { status: 404 });
+    if (row.status === "active" && !isOwner) {
+      return Response.json({ error: "Only the team's owner can remove a co-admin." }, { status: 403 });
+    }
+    // Their own account is untouched — they just lose co-admin access here.
+    const { error } = await admin.from("organization_coadmins").delete().eq("id", coadminId);
+    if (error) return Response.json({ error: error.message }, { status: 500 });
+    return Response.json({ success: true });
+  }
 
   if (typeof inviteId === "string") {
     const { data: removed, error } = await admin
@@ -143,7 +167,7 @@ export async function DELETE(request: Request) {
   }
 
   if (typeof adminId !== "string") {
-    return Response.json({ error: "adminId or inviteId is required" }, { status: 400 });
+    return Response.json({ error: "adminId, coadminId or inviteId is required" }, { status: 400 });
   }
   if (!isOwner) {
     return Response.json({ error: "Only the team's owner can remove a co-admin." }, { status: 403 });

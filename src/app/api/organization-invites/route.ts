@@ -1,6 +1,6 @@
 import { createClient as createAdminClient } from "@supabase/supabase-js";
-import { createClient } from "@/lib/supabase/server";
 import { randomBytes } from "crypto";
+import { requireClientOrgVaIds, isResponse } from "@/lib/clientAdminAccess";
 import {
   findAuthUserByEmail,
   inviteExistingAccount,
@@ -21,33 +21,18 @@ function makeAdminClient() {
   });
 }
 
-/** Verify the caller is an authenticated client; returns their org. */
+/** Verify the caller runs a client team (its client login, or a co-admin working for it); returns that org. */
 async function verifyClient(): Promise<
   { userId: string; organizationId: string; orgName: string } | Response
 > {
-  const supabase = await createClient();
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
-  if (!user) return Response.json({ error: "Unauthorized" }, { status: 401 });
-
-  const { data: profile } = await supabase
-    .from("profiles")
-    .select("role, organization_id")
-    .eq("id", user.id)
-    .single();
-
-  if (profile?.role !== "client" || !profile.organization_id) {
-    return Response.json({ error: "Forbidden" }, { status: 403 });
-  }
-
-  const { data: org } = await supabase
+  const auth = await requireClientOrgVaIds();
+  if (isResponse(auth)) return auth;
+  const { data: org } = await makeAdminClient()
     .from("organizations")
     .select("name")
-    .eq("id", profile.organization_id)
-    .single();
-
-  return { userId: user.id, organizationId: profile.organization_id, orgName: org?.name ?? "" };
+    .eq("id", auth.organizationId)
+    .maybeSingle();
+  return { userId: auth.userId, organizationId: auth.organizationId, orgName: (org?.name as string | null) ?? "" };
 }
 
 /**

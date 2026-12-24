@@ -5,6 +5,8 @@ import { ORG_INVITE_EVENT, ORG_JOINED_EVENT } from "@/lib/orgInviteEvents";
 
 type PendingInvite = {
   id: string;
+  /** "coadmin": help run the client's team; "member": work on it as a VA. */
+  kind?: "member" | "coadmin";
   organizationName: string;
   invitedByName: string | null;
   invitedAt: string;
@@ -50,7 +52,7 @@ export default function OrgInviteBanner() {
       const res = await fetch("/api/organization-invites/respond", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ membershipId: invite.id, action }),
+        body: JSON.stringify({ membershipId: invite.id, action, kind: invite.kind ?? "member" }),
       });
       if (!res.ok) {
         const data = (await res.json().catch(() => ({}))) as { error?: string };
@@ -58,11 +60,13 @@ export default function OrgInviteBanner() {
         return;
       }
       setInvites((prev) => prev.filter((i) => i.id !== invite.id));
-      if (action === "accept") window.dispatchEvent(new Event(ORG_JOINED_EVENT));
+      if (action === "accept" && invite.kind !== "coadmin") window.dispatchEvent(new Event(ORG_JOINED_EVENT));
       setNotice(
-        action === "accept"
-          ? `You joined ${invite.organizationName}. To see their tasks, make sure "Working for" at the top is set to them.`
-          : `You declined ${invite.organizationName}'s invite.`
+        action === "decline"
+          ? `You declined ${invite.organizationName}'s invite.`
+          : invite.kind === "coadmin"
+            ? `You're now a co-admin of ${invite.organizationName}.`
+            : `You joined ${invite.organizationName}. To see their tasks, make sure "Working for" at the top is set to them.`
       );
     } finally {
       setBusyId(null);
@@ -95,7 +99,9 @@ export default function OrgInviteBanner() {
         >
           <div className="flex items-start justify-between gap-2">
             <span className="text-[13px] font-semibold text-espresso leading-tight">
-              {invite.organizationName} invited you to their team
+              {invite.kind === "coadmin"
+                ? `${invite.organizationName} invited you to be a co-admin`
+                : `${invite.organizationName} invited you to their team`}
             </span>
             <span className="shrink-0 text-[10px] font-semibold px-2 py-[2px] rounded-full bg-amber-50 text-amber-500 border border-amber-200">
               Pending
@@ -103,8 +109,9 @@ export default function OrgInviteBanner() {
           </div>
           <div className="text-[11px] text-stone/80">
             {invite.invitedByName ? `From ${invite.invitedByName}. ` : ""}
-            If you accept, they can assign you tasks and see your status, time and screenshots
-            while you work on their tasks. They never see your work for other accounts.
+            {invite.kind === "coadmin"
+              ? `Co-admins help run ${invite.organizationName}'s team — its VAs, tasks and submissions. Your own account, role and work stay exactly as they are.`
+              : "If you accept, they can assign you tasks and see your status, time and screenshots while you work on their tasks. They never see your work for other accounts."}
           </div>
           <div className="flex items-center gap-2 pt-1">
             <button

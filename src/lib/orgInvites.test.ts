@@ -3,7 +3,7 @@ import { describe, it, expect, vi } from "vitest";
 vi.mock("@/lib/sendEmail", () => ({ sendResendEmailAlways: vi.fn() }));
 vi.mock("@/lib/notifyOne", () => ({ notifyOne: vi.fn() }));
 
-import { canJoinClientTeam, readAddVaInput, readInviteExtras } from "./orgInvites";
+import { canBeCoadmin, canJoinClientTeam, readAddVaInput, readInviteExtras } from "./orgInvites";
 
 describe("readInviteExtras", () => {
   it("accepts the staff pop-up's employment types and a trimmed note", () => {
@@ -44,6 +44,21 @@ describe("readAddVaInput", () => {
     expect(readAddVaInput({ ...ok, password: "12345" })).toHaveProperty("error");
     expect(readAddVaInput({ ...ok, username: "ana reyes" })).toHaveProperty("error");
     expect(readAddVaInput({ ...ok, username: "ana%" })).toHaveProperty("error");
+  });
+});
+
+describe("canBeCoadmin", () => {
+  it("lets any active founder, staff or VA account co-admin a client's team", () => {
+    for (const role of ["founder", "va", "admin", "manager", "coordinator", "specialist"]) {
+      expect(canBeCoadmin({ role, is_active: true })).toBe(true);
+    }
+  });
+
+  it("refuses client logins, switched-off accounts and missing profiles", () => {
+    expect(canBeCoadmin({ role: "client", is_active: true })).toBe(false);
+    expect(canBeCoadmin({ role: "va", is_active: false })).toBe(false);
+    expect(canBeCoadmin(null)).toBe(false);
+    expect(canBeCoadmin({ role: null })).toBe(false);
   });
 });
 
