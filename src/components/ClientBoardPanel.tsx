@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import DashboardBoardView from "@/components/DashboardBoardView";
 import { createClient } from "@/lib/supabase/client";
 import type { Profile } from "@/types/database";
+import { fetchClientTeamContext } from "@/lib/clientTeamContext";
 
 export default function ClientBoardPanel() {
   const [teamMembers, setTeamMembers] = useState<Profile[]>([]);
@@ -17,15 +18,13 @@ export default function ClientBoardPanel() {
         const supabase = createClient();
         const [rosterRes, tzResult, userResult] = await Promise.all([
           fetch("/api/organization-invites"),
-          fetch("/api/client-admin/team-context", { cache: "no-store" }),
+          fetchClientTeamContext<{ timezone?: string; people?: Profile[] }>(),
           supabase.auth.getUser(),
         ]);
         setViewerId(userResult.data.user?.id ?? null);
         // Timezone + VA names from the server — a client can't read other
         // people's profiles or the company settings directly.
-        const context = tzResult.ok
-          ? ((await tzResult.json()) as { timezone?: string; people?: Profile[] })
-          : {};
+        const context = tzResult ?? {};
         if (context.timezone) setOrgTimezone(context.timezone);
 
         const rosterData = await rosterRes.json();

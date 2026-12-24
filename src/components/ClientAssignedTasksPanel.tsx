@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import AssignedTasksWidget from "@/components/AssignedTasksWidget";
 import BudgetWidget from "@/components/BudgetWidget";
 import { createClient } from "@/lib/supabase/client";
+import { fetchClientTeamContext } from "@/lib/clientTeamContext";
 
 interface VaOption {
   id: string;
@@ -28,7 +29,7 @@ export default function ClientAssignedTasksPanel() {
         const supabase = createClient();
         const [rosterRes, tzResult, userResult] = await Promise.all([
           fetch("/api/organization-invites"),
-          fetch("/api/client-admin/team-context", { cache: "no-store" }),
+          fetchClientTeamContext(),
           supabase.auth.getUser(),
         ]);
         setViewerId(userResult.data.user?.id ?? null);
@@ -45,7 +46,7 @@ export default function ClientAssignedTasksPanel() {
         setVas(active);
         setSelectedVaId((current) => current ?? active[0]?.id ?? null);
         // From the server — a client can't read the company settings directly.
-        const context = tzResult.ok ? ((await tzResult.json()) as { timezone?: string }) : {};
+        const context = tzResult ?? {};
         if (context.timezone) setOrgTimezone(context.timezone);
       } finally {
         setLoading(false);

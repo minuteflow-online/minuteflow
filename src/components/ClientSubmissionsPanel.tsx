@@ -21,6 +21,7 @@ import {
   type ClientPotentialTask,
   type ClientViewMode,
 } from "@/lib/clientSubmissionsTypes";
+import { fetchClientTeamContext } from "@/lib/clientTeamContext";
 
 const THREADS_PER_PAGE = 25;
 
@@ -173,8 +174,7 @@ export default function ClientSubmissionsPanel({ refreshKey }: { refreshKey: num
       const { data: { user } } = await supabase.auth.getUser();
       if (user) setCurrentUserId(user.id);
       // From the server — a client can't read the company settings directly.
-      const res = await fetch("/api/client-admin/team-context", { cache: "no-store" });
-      const context = res.ok ? ((await res.json()) as { timezone?: string }) : {};
+      const context = (await fetchClientTeamContext()) ?? {};
       if (context.timezone) setOrgTimezone(context.timezone);
     })();
   }, [supabase]);

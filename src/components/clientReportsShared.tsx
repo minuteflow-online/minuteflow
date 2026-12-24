@@ -8,6 +8,7 @@ import {
   getYearBoundsInTimezone,
   formatDuration,
 } from "@/lib/utils";
+import { fetchClientTeamContext } from "@/lib/clientTeamContext";
 
 // Shared pieces for the client's Insights → Report / Time Log, which mirror
 // the staff Reports and Time Log pages. Data: /api/client-admin/report (this
@@ -69,14 +70,9 @@ export function useClientTimezone(): string | null {
   const [tz, setTz] = useState<string | null>(null);
   useEffect(() => {
     let cancelled = false;
-    fetch("/api/client-admin/team-context", { cache: "no-store" })
-      .then((r) => (r.ok ? r.json() : null))
-      .then((d: { timezone?: string } | null) => {
-        if (!cancelled) setTz(d?.timezone || "UTC");
-      })
-      .catch(() => {
-        if (!cancelled) setTz("UTC");
-      });
+    void fetchClientTeamContext().then((d) => {
+      if (!cancelled) setTz(d?.timezone || "UTC");
+    });
     return () => {
       cancelled = true;
     };

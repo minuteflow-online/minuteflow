@@ -20,6 +20,7 @@ import ClientTeamPerformance from "@/components/ClientTeamPerformance";
 import ClientBillingPanel from "@/components/ClientBillingPanel";
 import { getTimezoneAbbr } from "@/lib/utils";
 import { PhoneDrawerBackdrop, PhoneMenuButton, phoneDrawerClass } from "@/components/PhoneSideMenu";
+import { fetchClientTeamContext } from "@/lib/clientTeamContext";
 
 /*
  * The client's Admin page, in the same shell as the real Admin panel
@@ -234,12 +235,9 @@ function ClientAdminPanel({ initialTab }: { initialTab: ClientAdminTab }) {
   const [clock, setClock] = useState("");
 
   useEffect(() => {
-    fetch("/api/client-admin/team-context", { cache: "no-store" })
-      .then((r) => (r.ok ? r.json() : null))
-      .then((d: { timezone?: string } | null) => {
-        if (d?.timezone) setTimezone(d.timezone);
-      })
-      .catch(() => {});
+    void fetchClientTeamContext().then((d) => {
+      if (d?.timezone) setTimezone(d.timezone);
+    });
   }, []);
 
   // Same clock as the real Admin panel's sidebar.
