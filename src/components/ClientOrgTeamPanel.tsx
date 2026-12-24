@@ -5,8 +5,9 @@ import { formatWorkDays, shiftHoursFromProfile, workDaysFromProfile } from "@/li
 import { getInitials, getAvatarColor, formatTenure } from "@/lib/utils";
 import { AddVaForm, InviteVaModal } from "@/components/ClientTeamAddInvite";
 
-type OrgAdmin = { id: string; fullName: string; avatarUrl: string | null; orgRole: "owner" | "admin" };
-type AdminInvite = { id: string; email: string; created_at: string; expires_at: string };
+/** coadminId: an existing account (founder, staff, VA) co-admining via organization_coadmins. */
+type OrgAdmin = { id: string; fullName: string; avatarUrl: string | null; orgRole: "owner" | "admin"; coadminId?: string | null };
+type AdminInvite = { id: string; email: string; created_at: string; expires_at: string | null; coadminId?: string | null };
 type OrgVa = {
   id: string;
   status: "invited" | "active";
@@ -212,7 +213,13 @@ export default function ClientOrgTeamPanel() {
                   busy={busy === `admin-${a.id}`}
                   onCancel={() => setConfirming(null)}
                   onConfirm={async () => {
-                    await call(`admin-${a.id}`, "/api/client-admin/team/admins", "DELETE", { adminId: a.id }, "Co-admin removed.");
+                    await call(
+                      `admin-${a.id}`,
+                      "/api/client-admin/team/admins",
+                      "DELETE",
+                      a.coadminId ? { coadminId: a.coadminId } : { adminId: a.id },
+                      "Co-admin removed."
+                    );
                     setConfirming(null);
                   }}
                 />
@@ -227,7 +234,15 @@ export default function ClientOrgTeamPanel() {
                 <span className={`${BADGE} bg-amber-50 text-amber-500 border-amber-200`}>Invited</span>
                 <button
                   disabled={busy === `invite-${inv.id}`}
-                  onClick={() => call(`invite-${inv.id}`, "/api/client-admin/team/admins", "DELETE", { inviteId: inv.id }, "Invite cancelled.")}
+                  onClick={() =>
+                    call(
+                      `invite-${inv.id}`,
+                      "/api/client-admin/team/admins",
+                      "DELETE",
+                      inv.coadminId ? { coadminId: inv.coadminId } : { inviteId: inv.id },
+                      "Invite cancelled."
+                    )
+                  }
                   className="px-3 py-1 rounded-lg text-[10px] font-semibold bg-stone/10 text-stone hover:bg-stone/20 transition-colors disabled:opacity-50"
                 >
                   Cancel

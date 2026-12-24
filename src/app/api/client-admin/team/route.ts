@@ -26,7 +26,7 @@ export async function GET() {
 
   const admin = serviceClient();
   const now = new Date().toISOString();
-  const [{ data: memberRows }, { data: clientUsers }, { data: adminInvites }] = await Promise.all([
+  const [{ data: memberRows }, { data: clientUsers }, { data: adminInvites }, { data: coadminRows }] = await Promise.all([
     admin
       .from("organization_members")
       .select("va_id, status, role, joined_at, created_at")
@@ -43,6 +43,11 @@ export async function GET() {
       .eq("org_role", "admin")
       .is("used_at", null)
       .gt("expires_at", now),
+    // Existing accounts (founder, staff, VA) who co-admin this team.
+    admin
+      .from("organization_coadmins")
+      .select("id, profile_id, status, created_at")
+      .eq("organization_id", organizationId),
   ]);
 
   // Work details only for VAs who accepted. Until then the client has typed
@@ -120,21 +125,60 @@ export async function GET() {
     if (owner) people.push(owner);
   }
 
-  const admins = people
-    .filter((p) => p.is_active !== false)
-    .map((p) => ({
-      id: p.id as string,
-      fullName: (p.full_name as string | null) || (p.username as string | null) || "Unknown",
-      avatarUrl: (p.avatar_url as string | null) ?? null,
-      orgRole: p.id === ownerId ? ("owner" as const) : ("admin" as const),
-    }))
+  // Co-admins from existing accounts: name and photo once they accept;
+  // until then only the email the client typed, as with VA invites.
+  const activeCoadmins = (coadminRows ?? []).filter((c) => c.status === "active");
+  const pendingCoadmins = (coadminRows ?? []).filter((c) => c.status !== "active");
+  const { data: coadminProfiles } = activeCoadmins.length
+    ? await admin
+        .from("profiles")
+        .select("id, full_name, username, avatar_url, is_active")
+        .in("id", activeCoadmins.map((c) => c.profile_id as string))
+    : { data: [] as Array<Record<string, unknown>> };
+  const coadminProfileById = new Map((coadminProfiles ?? []).map((p) => [p.id as string, p]));
+  const pendingCoadminInvites = await Promise.all(
+    pendingCoadmins.map(async (c) => {
+      const { data } = await admin.auth.admin.getUserById(c.profile_id as string);
+      return {
+        id: `coadmin-${c.id}`,
+        coadminId: c.id as string,
+        email: data?.user?.email ?? "Invited co-admin",
+        created_at: c.created_at as string,
+        expires_at: null,
+      };
+    })
+  );
+
+  const admins = [
+    ...people
+      .filter((p) => p.is_active !== false)
+      .map((p) => ({
+        id: p.id as string,
+        fullName: (p.full_name as string | null) || (p.username as string | null) || "Unknown",
+        avatarUrl: (p.avatar_url as string | null) ?? null,
+        orgRole: p.id === ownerId ? ("owner" as const) : ("admin" as const),
+        coadminId: null as string | null,
+      })),
+    ...activeCoadmins
+      .filter((c) => !people.some((p) => p.id === c.profile_id))
+      .map((c) => {
+        const p = coadminProfileById.get(c.profile_id as string);
+        return {
+          id: c.profile_id as string,
+          fullName: (p?.full_name as string | null) || (p?.username as string | null) || "Co-admin",
+          avatarUrl: (p?.avatar_url as string | null) ?? null,
+          orgRole: "admin" as const,
+          coadminId: c.id as string,
+        };
+      }),
+  ]
     .sort((a, b) => (a.orgRole === "owner" ? -1 : b.orgRole === "owner" ? 1 : a.fullName.localeCompare(b.fullName)));
 
   return Response.json({
     viewerId: userId,
     viewerIsOwner: isOwner,
     admins,
-    pendingAdminInvites: adminInvites ?? [],
+    pendingAdminInvites: [...(adminInvites ?? []), ...pendingCoadminInvites],
     vas,
   });
 }

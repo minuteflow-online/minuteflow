@@ -12,6 +12,7 @@ import { isFounder } from "@/lib/financialAccess";
  */
 
 const RESEND_API_KEY = process.env.RESEND_API_KEY!;
+const SITE_URL = process.env.NEXT_PUBLIC_SITE_URL || "https://minuteflow.click";
 
 /** Same choices as the staff Invite VA pop-up. */
 export const EMPLOYMENT_TYPES = ["full_time", "part_time", "hourly", "per_task"] as const;
@@ -178,6 +179,94 @@ export async function notifyExistingVa(
     },
     { type: "org_invite", label: email, sublabel: "Invited existing user" }
   ).catch(() => {});
+}
+
+/**
+ * Who can be a client's co-admin when the email already has an account:
+ * anyone active — founder, staff or VA (Toni, 2026-12-24: "it should not
+ * matter"). Their own role is never touched; co-admin powers live in
+ * organization_coadmins and only reach that one client. Client logins are
+ * the exception: they already run a team of their own.
+ */
+export function canBeCoadmin(profile: { role?: string | null; is_active?: boolean | null } | null | undefined): boolean {
+  return Boolean(profile?.role) && profile?.role !== "client" && profile?.is_active !== false;
+}
+
+/**
+ * Invites an existing account to co-admin a client's team. Nothing changes
+ * until they accept in MinuteFlow (bell + dashboard), same as a VA invite.
+ */
+export async function inviteExistingCoadmin(
+  admin: SupabaseClient,
+  opts: { user: User; email: string; organizationId: string; invitedBy: string; orgName: string; inviterName: string }
+): Promise<{ ok: true } | { error: string; status: number }> {
+  const { data: profile } = await admin.from("profiles").select("role, is_active").eq("id", opts.user.id).maybeSingle();
+  if (profile?.role === "client") {
+    return {
+      error: "That email is already used by another client's MinuteFlow account, so it can't be a co-admin here. Ask them for a different email.",
+      status: 409,
+    };
+  }
+  if (!canBeCoadmin(profile)) return { ok: true };
+
+  const { data: existing } = await admin
+    .from("organization_coadmins")
+    .select("id, status")
+    .eq("organization_id", opts.organizationId)
+    .eq("profile_id", opts.user.id)
+    .maybeSingle();
+  if (existing) {
+    return {
+      error:
+        existing.status === "active"
+          ? "This person is already a co-admin of your team."
+          : "You've already invited this person — they haven't accepted yet.",
+      status: 409,
+    };
+  }
+
+  const { error } = await admin.from("organization_coadmins").insert({
+    organization_id: opts.organizationId,
+    profile_id: opts.user.id,
+    status: "invited",
+    invited_by: opts.invitedBy,
+  });
+  if (error) return { error: error.message, status: 500 };
+
+  const who = opts.orgName || "A client";
+  await notifyOne(admin, {
+    targetUserId: opts.user.id,
+    senderId: opts.invitedBy,
+    content: `${who} invited you to be a co-admin of their team. Accept or decline it on your dashboard.`,
+    telegram: `${who} invited you to be a co-admin of their team on MinuteFlow. Open your dashboard to accept or decline.`,
+    topic: "org_invite",
+    linkPath: "/dashboard",
+  });
+
+  await sendResendEmailAlways(
+    {
+      method: "POST",
+      headers: { Authorization: `Bearer ${RESEND_API_KEY}`, "Content-Type": "application/json" },
+      body: JSON.stringify({
+        from: "MinuteFlow <noreply@minuteflow.click>",
+        to: [opts.email],
+        subject: `${opts.inviterName} invited you to help run ${who} on MinuteFlow`,
+        html: emailShell({
+          title: "You're invited to co-admin a team",
+          subtitle: escapeHtml(who),
+          body: `<strong>${escapeHtml(opts.inviterName)}</strong> invited you to help run <strong>${escapeHtml(who)}</strong>
+          on MinuteFlow — managing its VAs, tasks and submissions. Sign in and you'll see the invite at the top of
+          your dashboard. Your own account and work stay exactly as they are.`,
+          message: null,
+          orgName: who,
+          button: { href: `${SITE_URL}/dashboard`, label: "Open MinuteFlow" },
+        }),
+      }),
+    },
+    { type: "org_invite", label: opts.email, sublabel: "Co-admin invite (existing user)" }
+  ).catch(() => {});
+
+  return { ok: true };
 }
 
 /** The "create your account" email for a signup invite. */
