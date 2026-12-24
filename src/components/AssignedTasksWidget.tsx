@@ -13,6 +13,7 @@ import { usePayCurrency } from "@/hooks/usePayCurrency";
 import { createClient } from "@/lib/supabase/client";
 import { syncTaskDetailFromMemo } from "@/lib/syncTaskDetailFromMemo";
 import ClientBadge from "@/components/ClientBadge";
+import { sharedGet } from "@/lib/sharedGet";
 
 interface AssignedTasksWidgetProps {
   userId: string;
@@ -253,7 +254,7 @@ export default function AssignedTasksWidget({
     if (!userId) return;
     setLoading(true);
     try {
-      const res = await fetch(
+      const res = await sharedGet(
         viewAsVaId
           ? `/api/assigned-tasks?viewAsVa=${viewAsVaId}`
           : isAdmin

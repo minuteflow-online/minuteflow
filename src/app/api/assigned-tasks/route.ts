@@ -452,16 +452,24 @@ export async function GET(request: Request) {
     assigneeQuery = assigneeQuery.eq("status", statusParam);
   }
 
-  const { data: assigneeData, error: assigneeError } = await assigneeQuery;
+  // These three don't depend on each other, so they run side by side instead
+  // of one after another (each is a round trip to the database).
+  const boardPromise = vaBoardScope(serviceRoleClient, user.id);
+  boardPromise.catch(() => {}); // awaited below; an early return must not leave it unhandled
+  const [
+    { data: assigneeData, error: assigneeError },
+    { data: collabProfiles, error: collabProfileError },
+  ] = await Promise.all([
+    assigneeQuery,
+    supabase
+      .from("profiles")
+      .select("id, full_name")
+      .eq("visible_for_collaboration", true)
+      .neq("id", user.id),
+  ]);
   if (assigneeError) {
     return Response.json({ error: assigneeError.message }, { status: 500 });
   }
-
-  const { data: collabProfiles, error: collabProfileError } = await supabase
-    .from("profiles")
-    .select("id, full_name")
-    .eq("visible_for_collaboration", true)
-    .neq("id", user.id);
 
   if (collabProfileError) {
     return Response.json({ error: collabProfileError.message }, { status: 500 });
@@ -538,7 +546,7 @@ export async function GET(request: Request) {
 
   // One place at a time (client switcher): only the tasks of the place this
   // VA is working in now — the agency's, or the one client team they picked.
-  const board = await vaBoardScope(serviceRoleClient, user.id);
+  const board = await boardPromise;
   const inCurrentPlace = (orgId: string | null) => (orgId ? board.orgIds.includes(orgId) : !board.clientOnly);
 
   const filtered = combined.filter((task) => {

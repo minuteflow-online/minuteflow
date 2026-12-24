@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { AGENCY_PLACE, type StaffPlace } from "@/lib/workPlace";
+import { sharedGet } from "@/lib/sharedGet";
 
 /**
  * Where the signed-in person is working now ("Working for"), for staff screens
@@ -36,7 +37,7 @@ export function loadWorkPlace(): Promise<Loaded> {
   if (cached) return Promise.resolve(cached);
   if (!inFlight) {
     inFlight = (async (): Promise<Loaded> => {
-      const res = await fetch("/api/work-context", { cache: "no-store" }).catch(() => null);
+      const res = await sharedGet("/api/work-context").catch(() => null);
       if (res?.status === 401 || res?.status === 403) {
         cached = { place: null, peopleIds: null, name: null, options: [] };
         return cached;

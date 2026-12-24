@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { ORG_JOINED_EVENT } from "@/lib/orgInviteEvents";
+import { sharedGet } from "@/lib/sharedGet";
 
 type Place = { id: string | null; name: string };
 type Ctx = { options: Place[]; current: Place | null; canSwitch: boolean; taskRunning: boolean };
@@ -18,7 +19,7 @@ export default function WorkContextSwitcher() {
   const [notice, setNotice] = useState<string | null>(null);
 
   const load = useCallback(async () => {
-    const res = await fetch("/api/work-context", { cache: "no-store" }).catch(() => null);
+    const res = await sharedGet("/api/work-context").catch(() => null);
     if (res?.ok) setCtx((await res.json()) as Ctx);
   }, []);
 

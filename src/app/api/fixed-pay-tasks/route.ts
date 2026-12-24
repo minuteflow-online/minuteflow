@@ -170,9 +170,10 @@ export async function GET(request: Request) {
 
   // Output-based work is the agency's: a VA working in a client team right
   // now (client switcher) or a client-only VA gets no agency pool.
-  if (!isPermitted && !scopedToProject && (await vaBoardScope(serviceClient(), userId)).clientOnly) {
-    return Response.json({ tasks: [] });
-  }
+  // Started now, checked just before the list is used — the list read below
+  // runs at the same time instead of waiting for it.
+  const clientOnlyPromise =
+    !isPermitted && !scopedToProject ? vaBoardScope(serviceClient(), userId).then((s) => s.clientOnly) : Promise.resolve(false);
 
   // Permission-granted plain VAs don't pass the DB's is_admin_or_manager()
   // RLS check (role stays "va"), so read via the service-role client once
@@ -187,13 +188,16 @@ export async function GET(request: Request) {
     .order("created_at", { ascending: false });
   if (projectIdList && projectIdList.length > 0) listQuery = listQuery.in("project_id", projectIdList);
 
-  const { data, error } = await listQuery;
+  const [clientOnly, { data, error }] = await Promise.all([clientOnlyPromise, listQuery]);
+  if (clientOnly) {
+    return Response.json({ tasks: [] });
+  }
 
   if (error) {
     return Response.json({ error: error.message }, { status: 500 });
   }
 
-  let rows = await hydrateTaskProfiles(readClient, (data ?? []) as unknown as FixedPayTaskWithClaimer[]);
+  const rawRows = (data ?? []) as unknown as FixedPayTaskWithClaimer[];
 
   // Claiming a fixed_pay_task mirrors it into assigned_tasks (fixed_pay_task_id
   // links back), and the submit/review flow only ever writes status there —
@@ -209,15 +213,23 @@ export async function GET(request: Request) {
   // admin sent back for revision was showing as "Submitted" here, with no
   // way for the VA to find it via Needs Revision. The assignee row is what
   // every review action, admin-issued or not, reliably writes to.
-  const claimedIds = rows.filter((t) => t.claimed_by).map((t) => t.id);
+  const claimedIds = rawRows.filter((t) => t.claimed_by).map((t) => t.id);
   // The mirror's own id — submissions are keyed on assigned_tasks.id, so the
   // task form needs it to show the submission thread for an output-based task.
   let mirrorIdByTaskId: Record<string | number, number> = {};
+  // Names and mirror rows don't depend on each other: read them side by side.
+  const [hydrated, mirrorRes] = await Promise.all([
+    hydrateTaskProfiles(readClient, rawRows),
+    claimedIds.length > 0
+      ? readClient
+          .from("assigned_tasks")
+          .select("id, fixed_pay_task_id, status, revision_count, assigned_task_assignees(va_id, status)")
+          .in("fixed_pay_task_id", claimedIds)
+      : Promise.resolve({ data: null }),
+  ]);
+  let rows = hydrated;
   if (claimedIds.length > 0) {
-    const { data: mirrorRows } = await readClient
-      .from("assigned_tasks")
-      .select("id, fixed_pay_task_id, status, revision_count, assigned_task_assignees(va_id, status)")
-      .in("fixed_pay_task_id", claimedIds);
+    const mirrorRows = mirrorRes.data;
     mirrorIdByTaskId = Object.fromEntries(
       ((mirrorRows ?? []) as unknown as Array<{ id: number; fixed_pay_task_id: string | number }>).map((r) => [r.fixed_pay_task_id, r.id])
     );
@@ -261,15 +273,9 @@ export async function GET(request: Request) {
     const unclaimed = rows.filter((task) => matchesTaskView(task, "active") && !task.claimed_by);
     const mine = rows.filter((task) => task.claimed_by === userId);
 
-    const mineIds = mine.map((t) => t.id);
-    let atMap: Record<string | number, number> = {};
-    if (mineIds.length > 0) {
-      const { data: atRows } = await supabase
-        .from("assigned_tasks")
-        .select("id, fixed_pay_task_id")
-        .in("fixed_pay_task_id", mineIds);
-      atMap = Object.fromEntries((atRows ?? []).map((r: { fixed_pay_task_id: string | number; id: number }) => [r.fixed_pay_task_id, r.id]));
-    }
+    // Their assigned_tasks ids were already read with the mirror rows above
+    // (same client, so the same rows are visible) — no second lookup.
+    const atMap = mirrorIdByTaskId;
 
     return Response.json({
       tasks: [

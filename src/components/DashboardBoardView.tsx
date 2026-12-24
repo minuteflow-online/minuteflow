@@ -16,6 +16,7 @@ import TaskEditor, { type TaskEditorHandle } from "@/components/TaskEditor";
 import type { SubtaskRow } from "@/components/VAProjectsTab";
 import type { Profile, ProjectKind } from "@/types/database";
 import { addDaysToDateStr, getDateInTimezone } from "@/lib/taskSchedule";
+import { sharedGet } from "@/lib/sharedGet";
 
 function formatDate(iso: string | null | undefined): string {
   if (!iso) return "—";
@@ -260,7 +261,7 @@ export default function DashboardBoardView({ userId, isAdmin, teamMembers, orgTi
         return;
       }
 
-      const res = await fetch(isAdmin ? "/api/assigned-tasks?selfOnly=true" : "/api/assigned-tasks");
+      const res = await sharedGet(isAdmin ? "/api/assigned-tasks?selfOnly=true" : "/api/assigned-tasks");
       if (!res.ok) return;
       const json = await res.json();
       const rows: RawAssigneeRow[] = json.tasks || [];
