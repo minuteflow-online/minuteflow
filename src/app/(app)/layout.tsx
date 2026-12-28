@@ -7,9 +7,10 @@ import { SessionProvider } from "@/contexts/SessionContext";
 import { ToastProvider } from "@/contexts/ToastProvider";
 import type { UserRole } from "@/types/database";
 import AgencyOnlyNotice from "@/components/AgencyOnlyNotice";
-import { activeCoadminOrgId, serviceClient } from "@/lib/clientAdminAccess";
+import { activeCoadminOrgId, clientOnlyVaIds, serviceClient } from "@/lib/clientAdminAccess";
 import { hasBroadAdminAccess } from "@/lib/financialAccess";
-import { getStaffPlace } from "@/lib/workPlaceServer";
+import { getStaffPlace, getWorkContextPayload } from "@/lib/workPlaceServer";
+import WorkPlaceSeed from "@/components/WorkPlaceSeed";
 
 export default async function AppLayout({
   children,
@@ -56,19 +57,37 @@ export default async function AppLayout({
   // for"). Only looked up for people who'd otherwise see the Admin tab.
   const mayUseAdmin = hasBroadAdminAccess(profile) || (profile?.admin_permissions?.length ?? 0) > 0;
   // Working for a client they co-admin (any role): Admin opens that client's Admin instead.
+  // "Working for" is worked out here, next to the database, and sent with the
+  // page (WorkPlaceSeed) — the top bar's switcher and every staff screen would
+  // otherwise each wait ~1s on /api/work-context from the Philippines first.
+  // If it fails the page still loads; they just ask for it the old way.
   const admin = serviceClient();
-  const [agencyPlace, coadminOrg] = await Promise.all([
-    mayUseAdmin ? getStaffPlace(admin, user.id).then((p) => p.agency) : Promise.resolve(true),
+  // The client-only VA ids ride along the same way, for the dashboard's team list.
+  const [workContext, coadminOrg, clientOnlyIds] = await Promise.all([
+    getWorkContextPayload(admin, user.id).catch((err) => {
+      console.error("[layout] work context:", err);
+      return null;
+    }),
     activeCoadminOrgId(admin, user.id),
+    clientOnlyVaIds(admin).catch((err) => {
+      console.error("[layout] client-only VAs:", err);
+      return null;
+    }),
   ]);
+  const agencyPlace = workContext
+    ? workContext.place.agency
+    : mayUseAdmin
+      ? await getStaffPlace(admin, user.id).then((p) => p.agency)
+      : true;
   const adminLocked = mayUseAdmin && !agencyPlace;
 
   return (
     <ToastProvider>
+      <WorkPlaceSeed value={workContext} clientOnlyIds={clientOnlyIds} />
       <AgencyOnlyNotice />
       <TopNav adminLocked={adminLocked} coadminOfPlace={Boolean(coadminOrg)} user={{ id: user.id, full_name: fullName, role, department: profile?.department, admin_permissions: profile?.admin_permissions, avatar_url: profile?.avatar_url }} />
       <ScreenCaptureProvider>
-        <SceAlertBanner />
+        <SceAlertBanner initialUserId={user.id} />
         <SessionProvider initialUserId={user.id} initialOrgTimezone={orgSettings?.timezone ?? undefined}>
           <main className="mx-auto w-full max-w-7xl flex-1 px-6 py-8">
             {children}

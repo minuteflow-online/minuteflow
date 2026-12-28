@@ -87,9 +87,9 @@ function groupNotifications(items: Notif[]): Group[] {
  *  straight there, the way opening an email would. A run of same-person,
  *  same-kind notifications collapses into one summarized, expandable line.
  *  Realtime so a new mention pops without a refresh. */
-export default function NotificationBell() {
+export default function NotificationBell({ initialUserId }: { initialUserId?: string } = {}) {
   const router = useRouter();
-  const [userId, setUserId] = useState<string | null>(null);
+  const [userId, setUserId] = useState<string | null>(initialUserId ?? null);
   const [items, setItems] = useState<Notif[]>([]);
   const [open, setOpen] = useState(false);
   const [expanded, setExpanded] = useState<Set<string>>(new Set());
@@ -99,7 +99,11 @@ export default function NotificationBell() {
     const supabase = createClient();
     let channel: ReturnType<typeof supabase.channel> | null = null;
     (async () => {
-      const { data: { user } } = await supabase.auth.getUser();
+      // The staff top bar passes the id the server already checked — no
+      // auth.getUser() round trip holding up every other query on the page.
+      const user = initialUserId
+        ? { id: initialUserId }
+        : (await supabase.auth.getUser()).data.user;
       if (!user) return;
       setUserId(user.id);
       const load = async () => {
@@ -123,7 +127,7 @@ export default function NotificationBell() {
         .subscribe();
     })();
     return () => { if (channel) void supabase.removeChannel(channel); };
-  }, []);
+  }, [initialUserId]);
 
   useEffect(() => {
     const onDoc = (e: MouseEvent) => { if (ref.current && !ref.current.contains(e.target as Node)) setOpen(false); };

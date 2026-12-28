@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { ORG_JOINED_EVENT } from "@/lib/orgInviteEvents";
 import { sharedGet } from "@/lib/sharedGet";
+import { seededWorkContext } from "@/hooks/useWorkPlace";
 
 type Place = { id: string | null; name: string };
 type Ctx = { options: Place[]; current: Place | null; canSwitch: boolean; taskRunning: boolean };
@@ -24,7 +25,18 @@ export default function WorkContextSwitcher() {
   }, []);
 
   useEffect(() => {
-    void load();
+    // The layout sent this page's answer with it — no need to ask again.
+    const seeded = seededWorkContext();
+    if (seeded?.current && seeded.options) {
+      setCtx({
+        options: seeded.options,
+        current: { id: seeded.current.id ?? null, name: seeded.current.name ?? "" },
+        canSwitch: Boolean(seeded.canSwitch),
+        taskRunning: Boolean(seeded.taskRunning),
+      });
+    } else {
+      void load();
+    }
     const onJoined = () => void load();
     window.addEventListener(ORG_JOINED_EVENT, onJoined);
     return () => window.removeEventListener(ORG_JOINED_EVENT, onJoined);

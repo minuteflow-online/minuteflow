@@ -32,6 +32,44 @@ type Loaded = Omit<WorkPlaceState, "ready">;
 
 let cached: Loaded | null = null;
 let inFlight: Promise<Loaded> | null = null;
+/** The server's answer sent with the page (WorkPlaceSeed), for the switcher's first paint. */
+let seededBody: WorkContextBody | null = null;
+
+type WorkContextBody = {
+  place?: StaffPlace;
+  peopleIds?: string[] | null;
+  current?: { id?: string | null; name?: string } | null;
+  options?: WorkPlaceOption[];
+  canSwitch?: boolean;
+  taskRunning?: boolean;
+};
+
+function fromBody(body: WorkContextBody): Loaded {
+  return {
+    place: body.place ?? AGENCY_PLACE,
+    peopleIds: body.peopleIds ? new Set(body.peopleIds) : null,
+    name: body.current?.name ?? null,
+    options: body.options ?? [],
+  };
+}
+
+/**
+ * The staff layout works out "Working for" on the server (next to the
+ * database) and hands it over here, so the page skips a ~1s round trip from
+ * the Philippines. Browser only, from an effect (WorkPlaceSeed) — never
+ * during server rendering, where module state is shared between requests.
+ * Same lifetime as a fetched answer: the page's, since switching reloads it.
+ */
+export function seedWorkPlace(body: WorkContextBody): void {
+  if (typeof window === "undefined" || cached) return;
+  seededBody = body;
+  cached = fromBody(body);
+}
+
+/** The server's "Working for" answer for this page load, if the layout sent one. */
+export function seededWorkContext(): WorkContextBody | null {
+  return seededBody;
+}
 
 export function loadWorkPlace(): Promise<Loaded> {
   if (cached) return Promise.resolve(cached);
@@ -47,18 +85,7 @@ export function loadWorkPlace(): Promise<Loaded> {
         inFlight = null;
         return { place: AGENCY_PLACE, peopleIds: null, name: null, options: [] };
       }
-      const body = (await res.json()) as {
-        place?: StaffPlace;
-        peopleIds?: string[] | null;
-        current?: { name?: string } | null;
-        options?: WorkPlaceOption[];
-      };
-      cached = {
-        place: body.place ?? AGENCY_PLACE,
-        peopleIds: body.peopleIds ? new Set(body.peopleIds) : null,
-        name: body.current?.name ?? null,
-        options: body.options ?? [],
-      };
+      cached = fromBody((await res.json()) as WorkContextBody);
       return cached;
     })();
   }
