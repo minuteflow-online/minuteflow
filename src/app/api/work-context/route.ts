@@ -1,7 +1,7 @@
 import { createClient } from "@/lib/supabase/server";
 import { serviceClient } from "@/lib/clientAdminAccess";
 import { getWorkContext } from "@/lib/workContext";
-import { getStaffPlace, placePeopleIds } from "@/lib/workPlaceServer";
+import { getWorkContextPayload } from "@/lib/workPlaceServer";
 
 export const dynamic = "force-dynamic";
 
@@ -29,9 +29,7 @@ async function caller(request: Request): Promise<{ userId: string } | Response> 
 export async function GET(request: Request) {
   const who = await caller(request);
   if (who instanceof Response) return who;
-  const admin = serviceClient();
-  const [ctx, place] = await Promise.all([getWorkContext(admin, who.userId), getStaffPlace(admin, who.userId)]);
-  return Response.json({ ...ctx, place, peopleIds: await placePeopleIds(admin, place) });
+  return Response.json(await getWorkContextPayload(serviceClient(), who.userId));
 }
 
 /**

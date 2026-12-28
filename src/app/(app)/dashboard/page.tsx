@@ -45,7 +45,7 @@ import { normalizePosition } from "@/types/database";
 import { clockInBlockedReason, isWindowsBrowser, windowsWebBlockedReason } from "@/lib/clockInAccess";
 import { cappedCloseTime } from "@/lib/cappedCloseTime";
 import { shownInFilters } from "@/lib/filterVisibility";
-import { fetchClientOnlyVas } from "@/lib/clientOnlyVas";
+import { fetchClientOnlyIds } from "@/lib/clientOnlyVas";
 import { loadWorkPlace } from "@/hooks/useWorkPlace";
 import { filterToPlace, peopleInPlace, sessionForPlace } from "@/lib/workPlace";
 
@@ -686,7 +686,7 @@ export default function DashboardPage() {
       // ~0.6s, and the whole page waits on this load. Only the time logs
       // need the place, so only they wait for it.
       const workPlacePromise = loadWorkPlace();
-      const clientOnlyPromise = fetchClientOnlyVas(); // never rejects; empty on failure
+      const clientOnlyPromise = fetchClientOnlyIds(); // sent with the page; never rejects
       const placeFreePromise = Promise.all([
         supabase.from("profiles").select("*").eq("id", userId!).single(),
         supabase.from("sessions").select("*").eq("user_id", userId!).maybeSingle(),
@@ -740,7 +740,7 @@ export default function DashboardPage() {
         );
         // Client-only VAs work for a client team, not the agency. On a client
         // team it's that team's members instead (client-only VAs included).
-        const { ids: clientOnlyIds } = onClientTeam ? { ids: new Set<string>() } : await clientOnlyPromise;
+        const clientOnlyIds = onClientTeam ? new Set<string>() : await clientOnlyPromise;
         const members = peopleInPlace(allProfilesRes.data as Profile[], place, peopleIds)
           // A client isn't a team member — without this, every client who
           // signs up would show up mixed into the internal staff roster.

@@ -587,7 +587,7 @@ export default function TopNav({ user, adminLocked = false, coadminOfPlace = fal
               )}
             </div>
 
-            <NotificationBell />
+            <NotificationBell initialUserId={user.id} />
 
             <MobileNavMenu items={mobileItems} onReport={() => setShowReportModal(true)}>
               {user.role !== "client" && isPhone ? <WorkContextSwitcher /> : null}

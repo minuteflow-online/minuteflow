@@ -17,7 +17,10 @@ type BannerReason = "screenshare" | "sce" | "sce-login";
  * "Reshare Now" navigates back to /dashboard where the actual stream
  * request and screenshot scheduling live.
  */
-export default function SceAlertBanner() {
+/** `initialUserId`: the signed-in user, already known to the server layout —
+ *  skips a client-side auth.getUser(), which holds the auth lock and makes
+ *  every other browser query on the page wait behind it. */
+export default function SceAlertBanner({ initialUserId }: { initialUserId?: string } = {}) {
   const pathname = usePathname();
   const router = useRouter();
   const supabase = createClient();
@@ -25,8 +28,8 @@ export default function SceAlertBanner() {
 
   const [show, setShow] = useState(false);
   const [reason, setReason] = useState<BannerReason>("screenshare");
-  const [userId, setUserId] = useState<string | null>(null);
-  const userIdRef = useRef<string | null>(null);
+  const [userId, setUserId] = useState<string | null>(initialUserId ?? null);
+  const userIdRef = useRef<string | null>(initialUserId ?? null);
   // Desktop app or extension (Mac users — Flordeliz — have no desktop app).
   // Picks the banner wording, and whether the "extension out of date" notice
   // applies at all. See src/lib/captureApp.ts.
@@ -39,6 +42,7 @@ export default function SceAlertBanner() {
 
   // Resolve current user once
   useEffect(() => {
+    if (initialUserId) return;
     supabase.auth.getUser().then(({ data }) => {
       if (data.user) {
         setUserId(data.user.id);
