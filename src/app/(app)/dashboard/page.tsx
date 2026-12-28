@@ -681,21 +681,30 @@ export default function DashboardPage() {
       setLoading(true);
       try {
 
+      // Everything that doesn't depend on "Working for" starts at once,
+      // side by side with it — each round trip from the Philippines costs
+      // ~0.6s, and the whole page waits on this load. Only the time logs
+      // need the place, so only they wait for it.
+      const workPlacePromise = loadWorkPlace();
+      const clientOnlyPromise = fetchClientOnlyVas(); // never rejects; empty on failure
+      const placeFreePromise = Promise.all([
+        supabase.from("profiles").select("*").eq("id", userId!).single(),
+        supabase.from("sessions").select("*").eq("user_id", userId!).maybeSingle(),
+        supabase.from("profiles").select("*"),
+        supabase.from("sessions").select("*"),
+      ]);
+
       // Your Team and the Activity Log show only the place this person is
       // working in now ("Working for"): the agency's, or that client team's.
-      const { place, peopleIds } = await loadWorkPlace();
+      const { place, peopleIds } = await workPlacePromise;
       const onClientTeam = Boolean(place && !place.agency);
 
-      const [profileRes, sessionRes, allProfilesRes, allSessionsRes, logsRes] =
-        await Promise.all([
-          supabase.from("profiles").select("*").eq("id", userId!).single(),
-          supabase.from("sessions").select("*").eq("user_id", userId!).maybeSingle(),
-          supabase.from("profiles").select("*"),
-          supabase.from("sessions").select("*"),
-          filterToPlace(supabase.from("time_logs").select("*"), place)
-            .gte("start_time", activityLogFloorIso())
-            .order("start_time", { ascending: false }),
-        ]);
+      const [[profileRes, sessionRes, allProfilesRes, allSessionsRes], logsRes] = await Promise.all([
+        placeFreePromise,
+        filterToPlace(supabase.from("time_logs").select("*"), place)
+          .gte("start_time", activityLogFloorIso())
+          .order("start_time", { ascending: false }),
+      ]);
 
       if (profileRes.data) {
         setProfile(profileRes.data);
@@ -731,7 +740,7 @@ export default function DashboardPage() {
         );
         // Client-only VAs work for a client team, not the agency. On a client
         // team it's that team's members instead (client-only VAs included).
-        const { ids: clientOnlyIds } = onClientTeam ? { ids: new Set<string>() } : await fetchClientOnlyVas();
+        const { ids: clientOnlyIds } = onClientTeam ? { ids: new Set<string>() } : await clientOnlyPromise;
         const members = peopleInPlace(allProfilesRes.data as Profile[], place, peopleIds)
           // A client isn't a team member — without this, every client who
           // signs up would show up mixed into the internal staff roster.
