@@ -2,6 +2,7 @@
 
 import React, { useEffect, useState, useCallback } from "react";
 import { createClient } from "@/lib/supabase/client";
+import { useToast } from "@/contexts/ToastProvider";
 
 /* ── Types ────────────────────────────────────────────────── */
 
@@ -82,6 +83,7 @@ function typeStyle(type: string): { bg: string; text: string; label: string } {
 /* ── Component ───────────────────────────────────────────── */
 
 export default function EmailStatusTab() {
+  const { showToast } = useToast();
   const [records, setRecords]       = useState<UnifiedEmail[]>([]);
   const [events, setEvents]         = useState<EmailEvent[]>([]);
   const [loading, setLoading]       = useState(true);
@@ -352,15 +354,17 @@ export default function EmailStatusTab() {
   const handleDelete = useCallback(async (type: EmailType, id: string) => {
     const key = `${type}:${id}`;
     setDeleting(key);
-    await fetch("/api/email-log-hidden", {
+    const res = await fetch("/api/email-log-hidden", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ items: [{ type, source_id: id }] }),
     });
+    if (res.ok) showToast("success", "Removed from the log");
+    else showToast("error", "Couldn't remove that entry. Please try again.");
     setRecords((prev) => prev.filter((r) => !(r.type === type && r.id === id)));
     setSelected((prev) => { const next = new Set(prev); next.delete(key); return next; });
     setDeleting(null);
-  }, []);
+  }, [showToast]);
 
   /* ── Bulk delete ── */
   const handleBulkDelete = useCallback(async () => {
@@ -370,17 +374,19 @@ export default function EmailStatusTab() {
       const [type, ...rest] = key.split(":");
       return { type, source_id: rest.join(":") };
     });
-    await fetch("/api/email-log-hidden", {
+    const res = await fetch("/api/email-log-hidden", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ items: toDelete }),
     });
+    if (res.ok) showToast("success", `${toDelete.length} ${toDelete.length === 1 ? "entry" : "entries"} removed from the log`);
+    else showToast("error", "Couldn't remove those entries. Please try again.");
     setRecords((prev) =>
       prev.filter((r) => !selected.has(`${r.type}:${r.id}`))
     );
     setSelected(new Set());
     setBulkDeleting(false);
-  }, [selected]);
+  }, [selected, showToast]);
 
   /* ── Selection helpers ── */
   const allFilteredKeys = React.useMemo(

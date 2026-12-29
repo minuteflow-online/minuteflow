@@ -8,6 +8,7 @@ import { compareBroadcastOrder, isPrivateCategory } from "@/lib/broadcasts";
 import BroadcastHistory from "@/components/BroadcastHistory";
 import BroadcastComments, { fetchBroadcastComments, type BroadcastComment } from "@/components/BroadcastComments";
 import { hasBroadAdminAccess } from "@/lib/financialAccess";
+import { useToast } from "@/contexts/ToastProvider";
 import BroadcastFilters, {
   applyBroadcastFilters,
   EMPTY_BROADCAST_FILTERS,
@@ -253,6 +254,7 @@ interface VaBroadcastsAdminTabProps {
 const NO_COMMENTS: BroadcastComment[] = [];
 
 export default function VaBroadcastsAdminTab({ fixedCategory }: VaBroadcastsAdminTabProps = {}) {
+  const { showToast } = useToast();
   const [broadcasts, setBroadcasts] = useState<Broadcast[]>([]);
   const [loading, setLoading] = useState(true);
   const [teamMembers, setTeamMembers] = useState<TeamMember[]>([]);
@@ -536,11 +538,13 @@ export default function VaBroadcastsAdminTab({ fixedCategory }: VaBroadcastsAdmi
     async (id: string) => {
       if (!confirm("Delete this broadcast? This cannot be undone.")) return;
       setDeleting((d) => ({ ...d, [id]: true }));
-      await fetch(`/api/broadcasts?id=${id}`, { method: "DELETE" });
+      const res = await fetch(`/api/broadcasts?id=${id}`, { method: "DELETE" });
+      if (res.ok) showToast("success", "Broadcast deleted");
+      else showToast("error", "Couldn't delete that broadcast. Please try again.");
       await fetchBroadcasts();
       setDeleting((d) => ({ ...d, [id]: false }));
     },
-    [fetchBroadcasts]
+    [fetchBroadcasts, showToast]
   );
 
   const handleRemind = useCallback(async (id: string, count: number) => {
@@ -585,6 +589,7 @@ export default function VaBroadcastsAdminTab({ fixedCategory }: VaBroadcastsAdmi
         if (res.ok) {
           setFollowUpOpen((o) => ({ ...o, [parentId]: false }));
           setFollowUpBody((b) => ({ ...b, [parentId]: "" }));
+          showToast("success", "Update posted");
           await fetchBroadcasts();
         } else {
           const d = await res.json().catch(() => ({}));
@@ -596,7 +601,7 @@ export default function VaBroadcastsAdminTab({ fixedCategory }: VaBroadcastsAdmi
         setPostingFollowUp((p) => ({ ...p, [parentId]: false }));
       }
     },
-    [followUpBody, fetchBroadcasts]
+    [followUpBody, fetchBroadcasts, showToast]
   );
 
   // Who has and hasn't acknowledged a broadcast or follow-up, with the reminder button
@@ -686,7 +691,12 @@ export default function VaBroadcastsAdminTab({ fixedCategory }: VaBroadcastsAdmi
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ pinned: !b.pinned, resend: "none" }),
       });
-      if (res.ok) setBroadcasts((prev) => prev.map((x) => (x.id === b.id ? { ...x, pinned: !b.pinned } : x)));
+      if (res.ok) {
+        setBroadcasts((prev) => prev.map((x) => (x.id === b.id ? { ...x, pinned: !b.pinned } : x)));
+        showToast("success", b.pinned ? "Broadcast unpinned" : "Broadcast pinned");
+      } else {
+        showToast("error", "Couldn't change the pin. Please try again.");
+      }
     } finally {
       setPinning((p) => ({ ...p, [b.id]: false }));
     }

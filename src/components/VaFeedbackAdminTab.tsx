@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState, useCallback } from "react";
+import { useToast } from "@/contexts/ToastProvider";
 
 interface VaFeedback {
   id: number;
@@ -30,6 +31,7 @@ function fmtDate(iso: string) {
 }
 
 export default function VaFeedbackAdminTab() {
+  const { showToast } = useToast();
   const [feedback, setFeedback] = useState<VaFeedback[]>([]);
   const [loading, setLoading] = useState(true);
   const [adminNotes, setAdminNotes] = useState<Record<number, string>>({});
@@ -52,14 +54,16 @@ export default function VaFeedbackAdminTab() {
   const handleReview = useCallback(async (id: number, status: string) => {
     const key = `${id}-${status}`;
     setProcessing((p) => ({ ...p, [key]: true }));
-    await fetch(`/api/va-feedback?id=${id}`, {
+    const res = await fetch(`/api/va-feedback?id=${id}`, {
       method: "PATCH",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ status, admin_notes: adminNotes[id] || null }),
     });
+    if (res.ok) showToast("success", status === "actioned" ? "Marked as actioned" : "Marked as reviewed");
+    else showToast("error", "Couldn't save that. Please try again.");
     await fetchFeedback();
     setProcessing((p) => ({ ...p, [key]: false }));
-  }, [adminNotes, fetchFeedback]);
+  }, [adminNotes, fetchFeedback, showToast]);
 
   const filtered = filter === "all" ? feedback : feedback.filter((f) => f.status === filter);
   const newCount = feedback.filter((f) => f.status === "new").length;

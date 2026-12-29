@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useEffect, useState, useCallback } from "react";
+import { useToast } from "@/contexts/ToastProvider";
 
 /* ── Types ────────────────────────────────────────────────── */
 
@@ -56,6 +57,7 @@ function getStatus(invite: Invitation): { label: string; color: string; key: Sta
 /* ── Component ───────────────────────────────────────────── */
 
 export default function VaInvitesAdminTab() {
+  const { showToast } = useToast();
   const [invitations, setInvitations] = useState<Invitation[]>([]);
   const [events, setEvents] = useState<EmailEvent[]>([]);
   const [loading, setLoading] = useState(true);
@@ -160,6 +162,7 @@ export default function VaInvitesAdminTab() {
       if (!res.ok || data.error) {
         setActionMsg({ id, text: data.error || "Failed to delete", isError: true });
       } else {
+        showToast("success", "Invitation deleted");
         await load();
       }
     } catch {

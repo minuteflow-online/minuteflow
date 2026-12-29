@@ -13,6 +13,7 @@ import BroadcastComments, { fetchBroadcastComments, type BroadcastComment } from
 import { broadcastDisplayHtml, handleDetailsButtonClick } from "@/lib/broadcastDisplay";
 import { magicWordsMatch, parseMagicWords } from "@/lib/magicWords";
 import { renderBroadcastHtml, richTextToPlain, RICH_TEXT_CLASSES } from "@/lib/richText";
+import { useToast } from "@/contexts/ToastProvider";
 
 // ─── Types ────────────────────────────────────────────────────
 
@@ -438,6 +439,7 @@ const NO_COMMENTS: BroadcastComment[] = [];
 export default function VaBroadcastsPortalTab({
   category,
 }: { category?: Broadcast["category"] | Broadcast["category"][] } = {}) {
+  const { showToast } = useToast();
   const [broadcasts, setBroadcasts] = useState<Broadcast[]>([]);
   const [loading, setLoading] = useState(true);
   const linkedId = useSearchParams().get("broadcast");
@@ -482,7 +484,8 @@ export default function VaBroadcastsPortalTab({
         b.id === id ? { ...b, confirmed_by_me: true } : b
       )
     );
-  }, []);
+    showToast("success", "Marked as read");
+  }, [showToast]);
 
   // Follow-ups show inside the broadcast they update, newest first, never as cards of their own.
   const followUpsByParent = new Map<string, Broadcast[]>();

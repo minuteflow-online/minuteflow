@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState, useCallback } from "react";
+import { useToast } from "@/contexts/ToastProvider";
 
 interface VaMemo {
   id: number;
@@ -17,6 +18,7 @@ function fmtDate(iso: string) {
 }
 
 export default function VaMemosAdminTab() {
+  const { showToast } = useToast();
   const [memos, setMemos] = useState<VaMemo[]>([]);
   const [loading, setLoading] = useState(true);
   const [showForm, setShowForm] = useState(false);
@@ -79,10 +81,12 @@ export default function VaMemosAdminTab() {
   const handleDelete = useCallback(async (id: number) => {
     if (!confirm("Delete this memo? This cannot be undone.")) return;
     setDeleting((d) => ({ ...d, [id]: true }));
-    await fetch(`/api/va-memos?id=${id}`, { method: "DELETE" });
+    const res = await fetch(`/api/va-memos?id=${id}`, { method: "DELETE" });
+    if (res.ok) showToast("success", "Memo deleted");
+    else showToast("error", "Couldn't delete that memo. Please try again.");
     await fetchMemos();
     setDeleting((d) => ({ ...d, [id]: false }));
-  }, [fetchMemos]);
+  }, [fetchMemos, showToast]);
 
   return (
     <div className="max-w-4xl space-y-6">

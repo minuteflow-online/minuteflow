@@ -27,6 +27,7 @@ import { withPayRates } from "@/lib/profilePayRate";
 import { fetchClientOnlyVas } from "@/lib/clientOnlyVas";
 import { useWorkPlace } from "@/hooks/useWorkPlace";
 import { filterToPlace, peopleInPlace, sessionForPlace } from "@/lib/workPlace";
+import { useToast } from "@/contexts/ToastProvider";
 
 /* ── Types ────────────────────────────────────────────────── */
 
@@ -222,6 +223,7 @@ function formatDateInput(d: Date): string {
 /* ── Page Component ───────────────────────────────────────── */
 
 export default function TeamPage() {
+  const { showToast } = useToast();
   const router = useRouter();
   const [members, setMembers] = useState<TeamMember[]>([]);
   const [loading, setLoading] = useState(true);
@@ -688,7 +690,7 @@ export default function TeamPage() {
     }
 
     // Clock them out (use update, not upsert — RLS INSERT policy blocks admins)
-    await supabase
+    const { error: clockOutError } = await supabase
       .from("sessions")
       .update({
         clocked_in: false,
@@ -698,10 +700,12 @@ export default function TeamPage() {
         updated_at: now,
       })
       .eq("user_id", targetUserId);
+    if (clockOutError) showToast("error", `Couldn't clock out ${fullName}. Please try again.`);
+    else showToast("success", `${fullName} was logged out`);
 
     // Refresh team data
     fetchTeamData();
-  }, [fetchTeamData]);
+  }, [fetchTeamData, showToast]);
 
   // ─── Member Selection Handlers ─────────────────────────
   const toggleMember = useCallback((memberId: string) => {
@@ -1489,6 +1493,7 @@ type DailyRating = {
 };
 
 function DailyRatingsPanel({ vaId, isAdmin, timezone = "UTC" }: { vaId: string; isAdmin: boolean; timezone?: string }) {
+  const { showToast } = useToast();
   const supabase = createClient();
   const [ratings, setRatings] = useState<DailyRating[]>([]);
   const [loading, setLoading] = useState(true);
@@ -1518,21 +1523,24 @@ function DailyRatingsPanel({ vaId, isAdmin, timezone = "UTC" }: { vaId: string; 
   const handleSave = async () => {
     if (!score) return;
     setSaving(true);
+    let ratingError: { message: string } | null = null;
     if (editingId) {
-      await supabase
+      ({ error: ratingError } = await supabase
         .from("va_daily_ratings")
         .update({ score, notes: notes || null, updated_at: new Date().toISOString() })
-        .eq("id", editingId);
+        .eq("id", editingId));
     } else {
       const { data: { user } } = await supabase.auth.getUser();
-      await supabase.from("va_daily_ratings").upsert({
+      ({ error: ratingError } = await supabase.from("va_daily_ratings").upsert({
         va_id: vaId,
         rated_by: user!.id,
         rating_date: date,
         score,
         notes: notes || null,
-      }, { onConflict: "va_id,rating_date" });
+      }, { onConflict: "va_id,rating_date" }));
     }
+    if (ratingError) showToast("error", "Couldn't save the rating: " + ratingError.message);
+    else showToast("success", editingId ? "Rating updated" : "Rating saved");
     setScore(5);
     setNotes("");
     setDate(formatDateInput(new Date()));

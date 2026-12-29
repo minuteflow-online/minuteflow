@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
+import { useToast } from "@/contexts/ToastProvider";
 
 /**
  * A team member's assigned accounts, their per-account hour budgets, and the
@@ -38,6 +39,7 @@ export default function VaAccountAssignments({
   vaId: string;
   editable?: boolean;
 }) {
+  const { showToast } = useToast();
   const [rows, setRows] = useState<AssignmentRow[]>([]);
   const [allAccounts, setAllAccounts] = useState<AccountOption[]>([]);
   const [loading, setLoading] = useState(true);
@@ -70,11 +72,13 @@ export default function VaAccountAssignments({
 
   const linkAccount = async (accountId: number) => {
     setSaving(true);
-    await fetch("/api/va-account-assignments", {
+    const res = await fetch("/api/va-account-assignments", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ va_id: vaId, account_id: accountId }),
     });
+    if (res.ok) showToast("success", "Account linked");
+    else showToast("error", "Couldn't link that account. Please try again.");
     setLinkId("");
     setSaving(false);
     fetchRows();
@@ -82,7 +86,9 @@ export default function VaAccountAssignments({
 
   const unlinkAccount = async (assignmentId: number) => {
     setSaving(true);
-    await fetch(`/api/va-account-assignments?id=${assignmentId}`, { method: "DELETE" });
+    const res = await fetch(`/api/va-account-assignments?id=${assignmentId}`, { method: "DELETE" });
+    if (res.ok) showToast("success", "Account unlinked");
+    else showToast("error", "Couldn't unlink that account. Please try again.");
     setSaving(false);
     fetchRows();
   };
@@ -99,7 +105,7 @@ export default function VaAccountAssignments({
     if (weekly === undefined || monthly === undefined) return;
 
     setSaving(true);
-    await fetch("/api/va-account-assignments", {
+    const res = await fetch("/api/va-account-assignments", {
       method: "PATCH",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
@@ -108,6 +114,8 @@ export default function VaAccountAssignments({
         monthly_hours_budget: monthly,
       }),
     });
+    if (res.ok) showToast("success", "Budget saved");
+    else showToast("error", "Couldn't save the budget. Please try again.");
     setEditingBudgetId(null);
     setSaving(false);
     fetchRows();
@@ -115,11 +123,13 @@ export default function VaAccountAssignments({
 
   const saveAssignments = async (assignmentId: number) => {
     setSaving(true);
-    await fetch("/api/va-account-assignments", {
+    const res = await fetch("/api/va-account-assignments", {
       method: "PATCH",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ id: assignmentId, assignments: editAssignments }),
     });
+    if (res.ok) showToast("success", "Assignments saved");
+    else showToast("error", "Couldn't save the assignments. Please try again.");
     setEditingAssignId(null);
     setSaving(false);
     fetchRows();

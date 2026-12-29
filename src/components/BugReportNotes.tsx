@@ -2,6 +2,7 @@
 
 import { forwardRef, useCallback, useEffect, useImperativeHandle, useState } from "react";
 import ScreenshotLightbox from "@/components/ScreenshotLightbox";
+import { useToast } from "@/contexts/ToastProvider";
 
 /**
  * The note thread on a bug report, shared by the portal and the admin panel so
@@ -47,6 +48,7 @@ const BugReportNotes = forwardRef<
     canDelete?: boolean;
   }
 >(function BugReportNotes({ reportId, currentUserId, timezone, canDelete = false }, ref) {
+  const { showToast } = useToast();
   const [notes, setNotes] = useState<BugReportNote[]>([]);
   const [loading, setLoading] = useState(true);
   // Set when the notes table isn't there yet — the section hides itself rather
@@ -91,11 +93,12 @@ const BugReportNotes = forwardRef<
           throw new Error(e.error || "Could not delete note");
         }
         setNotes((n) => n.filter((note) => note.id !== noteId));
+        showToast("success", "Note deleted");
       } catch (err) {
         setError(err instanceof Error ? err.message : "Could not delete note");
       }
     },
-    [reportId]
+    [reportId, showToast]
   );
 
   const addNote = useCallback(async (): Promise<boolean> => {
@@ -128,6 +131,7 @@ const BugReportNotes = forwardRef<
       setNotes((n) => [...n, data.note]);
       setDraft("");
       setFiles([]);
+      showToast("success", "Note added");
       return true;
     } catch (err) {
       setError(err instanceof Error ? err.message : "Could not add note");
@@ -135,7 +139,7 @@ const BugReportNotes = forwardRef<
     } finally {
       setSaving(false);
     }
-  }, [draft, files, reportId]);
+  }, [draft, files, reportId, showToast]);
 
   useImperativeHandle(
     ref,
