@@ -7,6 +7,7 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { AttachmentList, AttachmentPicker, useAttachmentComposer, type Attachment } from "@/components/AttachmentComposer";
+import { useToast } from "@/contexts/ToastProvider";
 
 type Author = { id: string; full_name: string; username: string; avatar_url: string | null } | null;
 
@@ -97,6 +98,7 @@ export default function ProjectMessageBoard({
   activeMessageId,
   onActiveMessageChange,
 }: ProjectMessageBoardProps) {
+  const { showToast } = useToast();
   const [messages, setMessages] = useState<Message[]>([]);
   const [loading, setLoading] = useState(false);
   const [showCompose, setShowCompose] = useState(false);
@@ -190,6 +192,7 @@ export default function ProjectMessageBoard({
       void fetchMessages();
     } catch {
       setMessages(previous);
+      showToast("error", message.pinned ? "Couldn't unpin that message." : "Couldn't pin that message.");
     }
   };
 
@@ -201,8 +204,10 @@ export default function ProjectMessageBoard({
     try {
       const res = await fetch(`/api/project-messages?id=${messageId}`, { method: "DELETE" });
       if (!res.ok) throw new Error();
+      showToast("success", "Message deleted");
     } catch {
       setMessages(previous);
+      showToast("error", "Couldn't delete that message. Please try again.");
     }
   };
 
@@ -236,6 +241,7 @@ export default function ProjectMessageBoard({
         throw new Error(d.error || `HTTP ${res.status}`);
       }
       setEditingMessageId(null);
+      showToast("success", "Message updated");
       void fetchMessages();
     } catch (e) {
       setEditMessageError(e instanceof Error ? e.message : "Failed to save.");
@@ -265,9 +271,11 @@ export default function ProjectMessageBoard({
       });
       if (!res.ok) throw new Error();
       setEditingCommentId(null);
+      showToast("success", "Comment updated");
       void fetchMessages();
     } catch {
       // leave edit mode open so the VA can retry
+      showToast("error", "Couldn't update that comment. Please try again.");
     } finally {
       setSavingCommentEdit(false);
     }
@@ -290,6 +298,7 @@ export default function ProjectMessageBoard({
       void fetchMessages();
     } catch {
       // leave the draft in place so the VA can retry
+      showToast("error", "Couldn't post that comment. Please try again.");
     } finally {
       setPostingComment(false);
     }
@@ -309,8 +318,10 @@ export default function ProjectMessageBoard({
         method: "DELETE",
       });
       if (!res.ok) throw new Error();
+      showToast("success", "Comment deleted");
     } catch {
       setMessages(previous);
+      showToast("error", "Couldn't delete that comment. Please try again.");
     }
   };
 

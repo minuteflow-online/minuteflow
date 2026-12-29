@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { useToast } from "@/contexts/ToastProvider";
 
 // Requests the client's VAs sent to them — time off, short day, shift change,
 // general — with Approve / Decline / Reply. Data: /api/client-admin/va-requests
@@ -67,6 +68,7 @@ export default function ClientVaRequestsPanel() {
   const [notes, setNotes] = useState<Record<number, string>>({});
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState("");
+  const { showToast } = useToast();
 
   useEffect(() => {
     let cancelled = false;
@@ -97,6 +99,7 @@ export default function ClientVaRequestsPanel() {
       setError(d.error || "Could not save.");
       return;
     }
+    showToast("success", status === "approved" ? "Request approved" : status === "denied" ? "Request declined" : "Marked as noted");
     setReloadKey((k) => k + 1);
   };
 

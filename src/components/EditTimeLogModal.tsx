@@ -8,6 +8,7 @@ import { hasBroadAdminAccess } from "@/lib/financialAccess";
 import { syncTaskDetailFromMemo } from "@/lib/syncTaskDetailFromMemo";
 import { loadOrgTimezone } from "@/hooks/useOrgTimezone";
 import type { TimeLog, Profile } from "@/types/database";
+import { useToast } from "@/contexts/ToastProvider";
 
 const CLIENT_MEMO_WORD_LIMIT = 15;
 
@@ -118,6 +119,7 @@ export default function EditTimeLogModal({
   const [selectedUserId, setSelectedUserId] = useState(log?.user_id || (isVA ? currentUserId : ""));
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
+  const { showToast } = useToast();
 
   // ── Cascading dropdown data
   const [dbAccounts, setDbAccounts] = useState<string[]>(ACCOUNTS);
@@ -604,6 +606,7 @@ export default function EditTimeLogModal({
     }
 
     setSaving(false);
+    showToast("success", log ? "Time log updated" : "Time log added");
     onSaved();
   };
 

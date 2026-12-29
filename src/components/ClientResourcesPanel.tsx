@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { useToast } from "@/contexts/ToastProvider";
 
 // A client's own SOPs / guides / links for their VAs. Data:
 // /api/client-admin/resources (this org only). VAs see them in Portal → SOPs
@@ -65,6 +66,7 @@ export default function ClientResourcesPanel() {
   const [error, setError] = useState("");
   const [openId, setOpenId] = useState<string | null>(null);
   const [confirmDelete, setConfirmDelete] = useState<string | null>(null);
+  const { showToast } = useToast();
 
   useEffect(() => {
     let cancelled = false;
@@ -97,16 +99,19 @@ export default function ClientResourcesPanel() {
       return;
     }
     setEditing(null);
+    showToast("success", isNew ? "Resource added" : "Resource updated");
     setReloadKey((k) => k + 1);
   };
 
   const remove = async (id: string) => {
     setConfirmDelete(null);
-    await fetch("/api/client-admin/resources", {
+    const res = await fetch("/api/client-admin/resources", {
       method: "DELETE",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ id }),
-    });
+    }).catch(() => null);
+    if (res?.ok) showToast("success", "Resource deleted");
+    else showToast("error", "Couldn't delete that resource. Please try again.");
     setReloadKey((k) => k + 1);
   };
 

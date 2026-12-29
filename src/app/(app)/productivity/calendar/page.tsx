@@ -34,6 +34,7 @@ import { useUrlTab } from "@/hooks/useUrlTab";
 import { useWorkPlace } from "@/hooks/useWorkPlace";
 import { filterToPlace } from "@/lib/workPlace";
 import { fetchClientTeamContext } from "@/lib/clientTeamContext";
+import { useToast } from "@/contexts/ToastProvider";
 
 type TeamMember = {
   id: string;
@@ -407,6 +408,7 @@ export default function ProductivityCalendarPage() {
   const [applied, setApplied] = useState(emptyApplied);
   const filtersRef = useRef<HTMLDivElement | null>(null);
 
+  const { showToast } = useToast();
   const [showForm, setShowForm] = useState(false);
   const [editingBlockId, setEditingBlockId] = useState<number | null>(null);
   const [editingTaskFull, setEditingTaskFull] = useState<TaskEditorInitialTask | null>(null);
@@ -1182,12 +1184,13 @@ export default function ProductivityCalendarPage() {
       setEditingBlockId(null);
       setEditingTaskFull(null);
       await refreshAfterScheduleChange();
+      showToast("success", "Task moved to Trash");
     } catch (err) {
-      alert(`Couldn't delete this task: ${err instanceof Error ? err.message : "unknown error"}`);
+      showToast("error", `Couldn't delete this task: ${err instanceof Error ? err.message : "unknown error"}`);
     } finally {
       setDeletingTaskId(null);
     }
-  }, [refreshAfterScheduleChange]);
+  }, [refreshAfterScheduleChange, showToast]);
 
   // Changing a saved task stays with the agency for now — a client only adds.
   const renderQueueButton = (task: RawTask, vaId: string | null) =>
@@ -4474,6 +4477,7 @@ export default function ProductivityCalendarPage() {
                     return;
                   }
                   setShowForm(false);
+                  showToast("success", "Task created");
                   void refreshAfterScheduleChange();
                   if (taskMode === "output_based") void fetchFixedItems();
                 }}

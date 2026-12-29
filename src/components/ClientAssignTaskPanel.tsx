@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import type { BankProject, BankTask } from "@/components/ClientTaskBankPanel";
+import { useToast } from "@/contexts/ToastProvider";
 
 interface VaOption {
   id: string;
@@ -36,6 +37,7 @@ export default function ClientAssignTaskPanel({
   // Whether a submission waits for the client's approval or closes on submit.
   const [reviewRequired, setReviewRequired] = useState(true);
   const [saving, setSaving] = useState(false);
+  const { showToast } = useToast();
   const [error, setError] = useState("");
   // The client's own task bank (Admin → Projects & Tasks). Picking one fills
   // the form; the task then carries that project's name.
@@ -142,6 +144,7 @@ export default function ClientAssignTaskPanel({
     }
     reset();
     setOpen(false);
+    showToast("success", "Task assigned");
     onAssigned?.();
   };
 

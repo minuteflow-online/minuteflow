@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { useToast } from "@/contexts/ToastProvider";
 
 // A client's own task bank — their projects and the tasks they hand out often.
 // Data: /api/client-admin/task-bank (this org only, no pay rates). Used when
@@ -51,6 +52,7 @@ function TaskForm({
   const [hours, setHours] = useState(initial?.planned_minutes ? String(initial.planned_minutes / 60) : "1");
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
+  const { showToast } = useToast();
 
   const save = async () => {
     setSaving(true);
@@ -70,6 +72,7 @@ function TaskForm({
       setError(err);
       return;
     }
+    showToast("success", initial ? "Task updated" : "Task added");
     onDone(true);
   };
 
@@ -133,6 +136,7 @@ export default function ClientTaskBankPanel() {
   const [confirmDelete, setConfirmDelete] = useState<string | null>(null);
   const [selectedProject, setSelectedProject] = useState<number | null>(null);
   const [team, setTeam] = useState<{ id: string; full_name: string }[]>([]);
+  const { showToast } = useToast();
 
   // Their own active VAs — the same list the client Team page reads.
   useEffect(() => {
@@ -179,6 +183,7 @@ export default function ClientTaskBankPanel() {
       return;
     }
     setNewProject("");
+    showToast("success", "Project added");
     reload();
   };
 
@@ -191,12 +196,15 @@ export default function ClientTaskBankPanel() {
       return;
     }
     setRenaming(null);
+    showToast("success", "Project renamed");
     reload();
   };
 
   const remove = async (kind: "project" | "task", id: number) => {
     setConfirmDelete(null);
-    await call("DELETE", { kind, id });
+    const err = await call("DELETE", { kind, id }).catch(() => "Network error");
+    if (err) showToast("error", `Couldn't delete that ${kind}: ${err}`);
+    else showToast("success", kind === "project" ? "Project deleted" : "Task deleted");
     reload();
   };
 

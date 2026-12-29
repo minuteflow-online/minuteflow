@@ -8,6 +8,7 @@ import ScreenshotLightbox from "@/components/ScreenshotLightbox";
 import PdfPreviewModal from "@/components/PdfPreviewModal";
 import MultiSelectFilter from "@/components/MultiSelectFilter";
 import { PROJECT_STATUS_BY_VALUE } from "@/lib/projectStatus";
+import { useToast } from "@/contexts/ToastProvider";
 
 type Stats = Record<string, { total: number; done: number }>;
 // Sentinel title marking the one project_messages row that holds a page's
@@ -270,6 +271,7 @@ function MentionPicker({ members, onPick }: { members: Member[]; onPick: (name: 
  */
 export default function ObjectiveOverview({ projects, onSelect, scopeId = null, kindLabel = "Objective", refreshSignal = 0, showOnly, addSubtaskSlot, onEditProject, currentUserId, isAdmin = false, isClient = false }: ObjectiveOverviewProps) {
   const [expandedOverview, setExpandedOverview] = useState<string | null>(null);
+  const { showToast } = useToast();
   const [msgFilter, setMsgFilter] = useState<"general" | "mine">("general");
   // "parents" shows only the immediate level (roots at the landing, direct
   // children when scoped) — "nested" flattens every descendant, any depth,
@@ -510,11 +512,13 @@ export default function ObjectiveOverview({ projects, onSelect, scopeId = null, 
     const latest = (await readRemovedDocIds()) ?? new Set<string>(removedDocIds);
     if (removed) latest.add(id); else latest.delete(id);
     setRemovedDocIds(new Set(latest));
-    await fetch("/api/table-prefs", {
+    const res = await fetch("/api/table-prefs", {
       method: "PUT",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ tableId: DOCS_REMOVED_PREFS_ID, scope: "sitewide", prefs: { ids: Array.from(latest) } }),
-    }).catch(() => {});
+    }).catch(() => null);
+    if (res?.ok) showToast("success", removed ? "File removed" : "File restored");
+    else showToast("error", removed ? "Couldn't remove that file. Please try again." : "Couldn't restore that file. Please try again.");
   };
 
   // The tab's rows before any filter — the filter dropdowns offer only what's
@@ -596,6 +600,11 @@ export default function ObjectiveOverview({ projects, onSelect, scopeId = null, 
           category: cObjective.trim() || null,
         }),
       });
+      if (!res.ok) {
+        // Keep what was typed so it can be retried.
+        showToast("error", "Couldn't post that message. Please try again.");
+        return;
+      }
       const d = await res.json().catch(() => ({}));
       if (d.message?.id) await postComposer.flush("project_message", d.message.id);
       setCTitle(""); setCObjective(""); setCBody(""); setCTarget(""); setComposing(false);
@@ -613,18 +622,26 @@ export default function ObjectiveOverview({ projects, onSelect, scopeId = null, 
     const text = objText.trim();
     setObjSaving(true);
     try {
+      let res: Response | null = null;
       if (pageObjectiveMsg) {
-        await fetch(`/api/project-messages?id=${pageObjectiveMsg.id}`, {
+        res = await fetch(`/api/project-messages?id=${pageObjectiveMsg.id}`, {
           method: "PATCH",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ body: text }),
-        });
+        }).catch(() => null);
       } else if (text) {
-        await fetch("/api/project-messages", {
+        res = await fetch("/api/project-messages", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ project_id: scopeId, title: PAGE_OBJECTIVE_TITLE, body: text }),
-        });
+        }).catch(() => null);
+      }
+      if (pageObjectiveMsg || text) {
+        if (!res?.ok) {
+          showToast("error", "Couldn't save the objective. Please try again.");
+          return;
+        }
+        showToast("success", "Objective saved");
       }
       setObjComposing(false);
       setReloadKey((k) => k + 1);
@@ -642,6 +659,10 @@ export default function ObjectiveOverview({ projects, onSelect, scopeId = null, 
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ body: reply.trim() || replyComposer.fallbackBody }),
       });
+      if (!res.ok) {
+        showToast("error", "Couldn't post that reply. Please try again.");
+        return;
+      }
       const d = await res.json().catch(() => ({}));
       if (d.comment?.id) await replyComposer.flush("project_message_comment", d.comment.id);
       setReply("");
@@ -811,6 +832,7 @@ export default function ObjectiveOverview({ projects, onSelect, scopeId = null, 
         body: JSON.stringify({ completed: nextCompleted }),
       });
       if (!res.ok) {
+        showToast("error", "Couldn't update that to-do. Please try again.");
         setSubtasks((prev) =>
           prev.map((s) =>
             s.id === subtaskId
@@ -820,6 +842,7 @@ export default function ObjectiveOverview({ projects, onSelect, scopeId = null, 
         );
       }
     } catch {
+      showToast("error", "Couldn't update that to-do. Please try again.");
       setSubtasks((prev) =>
         prev.map((s) =>
           s.id === subtaskId
@@ -834,7 +857,7 @@ export default function ObjectiveOverview({ projects, onSelect, scopeId = null, 
         return next;
       });
     }
-  }, []);
+  }, [showToast]);
 
   const effectiveStatus = (st: SubtaskRow) => statusOverride[st.id] ?? st.status;
 
@@ -864,12 +887,14 @@ export default function ObjectiveOverview({ projects, onSelect, scopeId = null, 
     const next = done ? "approved" : "completed";
     setStatusOverride((prev) => ({ ...prev, [st.id]: next }));
     try {
-      await fetch(`/api/assigned-tasks/${st.id}`, {
+      const res = await fetch(`/api/assigned-tasks/${st.id}`, {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ status: next }),
       });
+      if (!res.ok) throw new Error();
     } catch {
+      showToast("error", "Couldn't update that task. Please try again.");
       setStatusOverride((prev) => { const n = { ...prev }; delete n[st.id]; return n; });
     }
   };

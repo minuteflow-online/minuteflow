@@ -15,6 +15,7 @@ import { ScreenshotTile } from "./ScreenshotTile";
 import RevisionBadge from "@/components/RevisionBadge";
 import { useRevisionByLogId } from "@/hooks/useRevisionByLogId";
 import { syncTaskDetailFromMemo } from "@/lib/syncTaskDetailFromMemo";
+import { useToast } from "@/contexts/ToastProvider";
 
 const CLIENT_MEMO_WORD_LIMIT = 15;
 const ACTIVITY_LOG_PAGE_SIZE = 20;
@@ -191,6 +192,7 @@ export default function ActivityLog({
       ),
     [rawLogs]
   );
+  const { showToast } = useToast();
   const [search, setSearch] = useState("");
   const [selectedUsers, setSelectedUsers] = useState<Set<string>>(new Set());
   const [categoryFilter, setCategoryFilter] = useState("");
@@ -242,10 +244,16 @@ export default function ActivityLog({
   const saveMemo = useCallback(async (logId: number, e: React.MouseEvent) => {
     e.stopPropagation();
     setSavingMemo(true);
-    await supabaseClient.from("time_logs").update({
+    const { error: memoError } = await supabaseClient.from("time_logs").update({
       client_memo: editClientMemo || null,
       internal_memo: editInternalMemo || null,
     }).eq("id", logId);
+    if (memoError) {
+      // Keep the editor open so the typed memo isn't lost.
+      setSavingMemo(false);
+      showToast("error", "Couldn't save the memo: " + memoError.message);
+      return;
+    }
     // A specific detail entered while working the task — often the real
     // brief, since a recurring task's exact particulars aren't always known
     // until someone is doing it — replaces the task's own client detail so
@@ -253,8 +261,9 @@ export default function ActivityLog({
     void syncTaskDetailFromMemo(editingMemoAssignedTaskId, editClientMemo);
     setSavingMemo(false);
     setEditingMemoLogId(null);
+    showToast("success", "Memo saved");
     if (onRefresh) onRefresh();
-  }, [supabaseClient, editClientMemo, editInternalMemo, editingMemoAssignedTaskId, onRefresh]);
+  }, [supabaseClient, editClientMemo, editInternalMemo, editingMemoAssignedTaskId, onRefresh, showToast]);
 
   // Expanded row (shows full text for long fields + memos)
   const [expandedRow, setExpandedRow] = useState<number | null>(null);
@@ -364,7 +373,7 @@ export default function ActivityLog({
         body: JSON.stringify({ id: screenshotId }),
       });
       if (!res.ok) {
-        alert("Couldn't delete this screenshot: " + (await res.text()));
+        showToast("error", "Couldn't delete this screenshot: " + (await res.text()));
         return;
       }
       setSignedUrls((current) => {
@@ -372,9 +381,10 @@ export default function ActivityLog({
         delete next[screenshotId];
         return next;
       });
+      showToast("success", "Screenshot deleted");
       if (onRefresh) onRefresh();
     },
-    [isAdminOrManager, onRefresh]
+    [isAdminOrManager, onRefresh, showToast]
   );
 
   useEffect(() => {
@@ -1212,11 +1222,13 @@ export default function ActivityLog({
                                   body: JSON.stringify({ logId: log.id }),
                                 });
                                 if (!res.ok) {
-                                  alert("Couldn't delete this entry's screenshots: " + (await res.text()));
+                                  showToast("error", "Couldn't delete this entry's screenshots: " + (await res.text()));
                                   return;
                                 }
                                 const sb = createClient();
-                                await sb.from("time_logs").delete().eq("id", log.id);
+                                const { error: deleteError } = await sb.from("time_logs").delete().eq("id", log.id);
+                                if (deleteError) showToast("error", "Couldn't delete this entry: " + deleteError.message);
+                                else showToast("success", "Entry deleted");
                                 if (onRefresh) onRefresh();
                               }}
                               className="w-[22px] h-[22px] rounded flex items-center justify-center text-stone hover:text-red-500 hover:bg-red-50 transition-all"

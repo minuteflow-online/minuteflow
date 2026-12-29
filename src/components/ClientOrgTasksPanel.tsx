@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
+import { useToast } from "@/contexts/ToastProvider";
 
 type OrgTask = {
   id: number;
@@ -43,6 +44,7 @@ export default function ClientOrgTasksPanel() {
   const [busyId, setBusyId] = useState<number | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [showArchived, setShowArchived] = useState(false);
+  const { showToast } = useToast();
 
   const load = useCallback(async () => {
     const res = await fetch("/api/client-admin/tasks", { cache: "no-store" });
@@ -67,6 +69,8 @@ export default function ClientOrgTasksPanel() {
       if (!res.ok) {
         setTasks((prev) => prev.map((t) => (t.id === task.id ? { ...t, reviewRequired: !value } : t)));
         setError(((await res.json().catch(() => ({}))) as { error?: string }).error ?? "Couldn't change it.");
+      } else {
+        showToast("success", value ? "Review turned on" : "Review turned off");
       }
     } finally {
       setBusyId(null);

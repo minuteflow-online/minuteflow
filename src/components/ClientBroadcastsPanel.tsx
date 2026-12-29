@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { ORG_BROADCAST_CATEGORIES, ORG_BROADCAST_STYLES, type OrgBroadcastCategory } from "@/lib/orgBroadcasts";
+import { useToast } from "@/contexts/ToastProvider";
 
 // A client's posts to their own VAs. Data: /api/client-admin/broadcasts (this
 // org only). Each VA gets a bell + Telegram note and sees the post in the
@@ -41,6 +42,7 @@ const PILL = (on: boolean) =>
 export default function ClientBroadcastsPanel({ categories }: { categories?: OrgBroadcastCategory[] }) {
   const types: readonly OrgBroadcastCategory[] = categories ?? ORG_BROADCAST_CATEGORIES;
   const noun = types.length === 1 ? ORG_BROADCAST_STYLES[types[0]].label : categories ? "Memo" : "Broadcast";
+  const { showToast } = useToast();
   const [vas, setVas] = useState<Person[]>([]);
   const [broadcasts, setBroadcasts] = useState<Broadcast[] | null>(null);
   const [reloadKey, setReloadKey] = useState(0);
@@ -111,6 +113,7 @@ export default function ClientBroadcastsPanel({ categories }: { categories?: Org
   };
 
   const publish = async () => {
+    const wasEditing = Boolean(editingId);
     setSaving(true);
     setError("");
     const res = await fetch("/api/client-admin/broadcasts", {
@@ -130,16 +133,19 @@ export default function ClientBroadcastsPanel({ categories }: { categories?: Org
     }
     reset();
     setShowForm(false);
+    showToast("success", wasEditing ? `${noun} updated` : `${noun} published`);
     setReloadKey((k) => k + 1);
   };
 
   const remove = async (id: string) => {
     setConfirmDelete(null);
-    await fetch("/api/client-admin/broadcasts", {
+    const res = await fetch("/api/client-admin/broadcasts", {
       method: "DELETE",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ id }),
-    });
+    }).catch(() => null);
+    if (res?.ok) showToast("success", `${noun} deleted`);
+    else showToast("error", `Couldn't delete that ${noun.toLowerCase()}. Please try again.`);
     setReloadKey((k) => k + 1);
   };
 

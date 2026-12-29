@@ -18,6 +18,7 @@ import { useSearchParams } from "next/navigation";
 import { createClient } from "@/lib/supabase/client";
 import { getInitials, getAvatarColor } from "@/lib/utils";
 import { AttachmentList, AttachmentPicker, useAttachmentComposer, type Attachment } from "@/components/AttachmentComposer";
+import { useToast } from "@/contexts/ToastProvider";
 
 type Project = { id: string; name: string };
 type Comment = { id: number; body: string; created_at: string; author?: string; author_id?: string | null; edited_at?: string | null; attachments?: Attachment[] };
@@ -174,6 +175,7 @@ export default function DashboardMessagePanel({ currentUserId, canModerate = fal
   // opens it, so clicking the notification lands you in the actual thread
   // instead of just the Personal tab's conversation list.
   const searchParams = useSearchParams();
+  const { showToast } = useToast();
   const [tab, setTab] = useState<Tab>("general");
   // Expanded moves this exact panel into an overlay rather than rendering a
   // second copy, so whatever you were reading or typing survives the switch.
@@ -368,9 +370,12 @@ export default function DashboardMessagePanel({ currentUserId, canModerate = fal
         setEditingComment(null);
         setEditCommentText("");
         setReloadKey((k) => k + 1);
+        showToast("success", "Reply updated");
+      } else {
+        showToast("error", "Couldn't update that reply. Please try again.");
       }
     },
-    [editCommentText]
+    [editCommentText, showToast]
   );
 
   const saveTopicEdit = useCallback(async () => {
@@ -390,8 +395,11 @@ export default function DashboardMessagePanel({ currentUserId, canModerate = fal
         a ? { ...a, title: d.message?.title ?? title, body: d.message?.body ?? body, edited_at: d.message?.edited_at ?? new Date().toISOString() } : a
       );
       setReloadKey((k) => k + 1);
+      showToast("success", "Topic updated");
+    } else {
+      showToast("error", "Couldn't update that topic. Please try again.");
     }
-  }, [activeThread, editTopicTitle, editTopicBody]);
+  }, [activeThread, editTopicTitle, editTopicBody, showToast]);
 
   const setThreadArchived = useCallback(async (t: Thread, next: boolean) => {
     setBusyThread(t.id);
@@ -404,11 +412,14 @@ export default function DashboardMessagePanel({ currentUserId, canModerate = fal
       if (r.ok) {
         setActiveThread(null);
         setReloadKey((k) => k + 1);
+        showToast("success", next ? "Topic archived" : "Topic restored");
+      } else {
+        showToast("error", next ? "Couldn't archive that topic." : "Couldn't restore that topic.");
       }
     } finally {
       setBusyThread(null);
     }
-  }, []);
+  }, [showToast]);
 
   const restoreThread = useCallback(async (t: Thread) => {
     setBusyThread(t.id);
@@ -418,11 +429,16 @@ export default function DashboardMessagePanel({ currentUserId, canModerate = fal
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ id: t.id }),
       });
-      if (r.ok) setReloadKey((k) => k + 1);
+      if (r.ok) {
+        setReloadKey((k) => k + 1);
+        showToast("success", "Topic restored");
+      } else {
+        showToast("error", "Couldn't restore that topic.");
+      }
     } finally {
       setBusyThread(null);
     }
-  }, []);
+  }, [showToast]);
 
   // The dropdown lists the topics themselves — what people named them.
   const topicTitles = useMemo(
@@ -506,11 +522,13 @@ export default function DashboardMessagePanel({ currentUserId, canModerate = fal
         setTopicBody("");
         setReloadKey((k) => k + 1);
         onCommunicationActivity?.();
+      } else {
+        showToast("error", "Couldn't post that topic. Please try again.");
       }
     } finally {
       setSending(false);
     }
-  }, [topicTitle, topicBody, topicComposer, onCommunicationActivity, boards.length, topicBoard]);
+  }, [topicTitle, topicBody, topicComposer, onCommunicationActivity, boards.length, topicBoard, showToast]);
 
   // Soft delete: the route stamps deleted_at, so the topic leaves every list
   // without the replies underneath it being destroyed. Author or admin only,
@@ -524,12 +542,15 @@ export default function DashboardMessagePanel({ currentUserId, canModerate = fal
         if (r.ok) {
           setActiveThread(null);
           setReloadKey((k) => k + 1);
+          showToast("success", "Topic moved to trash");
+        } else {
+          showToast("error", "Couldn't move that topic to trash.");
         }
       } finally {
         setBusyThread(null);
       }
     },
-    []
+    [showToast]
   );
 
   // General: objectives + operations and their threads.
@@ -759,9 +780,11 @@ export default function DashboardMessagePanel({ currentUserId, canModerate = fal
         }
         void loadConvs();
         setTimeout(() => dmEndRef.current?.scrollIntoView({ block: "end" }), 50);
+      } else {
+        showToast("error", "Couldn't send that message. Please try again.");
       }
     } finally { setSending(false); }
-  }, [activeConv, dmText, loadConvs, dmComposer, replyingTo]);
+  }, [activeConv, dmText, loadConvs, dmComposer, replyingTo, showToast]);
 
   const saveDmEdit = useCallback(async (messageId: number) => {
     if (!activeConv) return;
@@ -780,8 +803,11 @@ export default function DashboardMessagePanel({ currentUserId, canModerate = fal
       );
       setEditingDm(null);
       setEditDmText("");
+      showToast("success", "Message updated");
+    } else {
+      showToast("error", "Couldn't update that message. Please try again.");
     }
-  }, [activeConv, editDmText, dms]);
+  }, [activeConv, editDmText, dms, showToast]);
 
   // Soft delete: the route stamps deleted_at, so the message leaves the
   // thread without touching anyone else's copy of the conversation.
@@ -792,11 +818,16 @@ export default function DashboardMessagePanel({ currentUserId, canModerate = fal
     setBusyDm(messageId);
     try {
       const r = await fetch(`/api/conversations/${activeConv.id}/messages?messageId=${messageId}`, { method: "DELETE" });
-      if (r.ok) setDms((prev) => prev.filter((m) => m.id !== messageId));
+      if (r.ok) {
+        setDms((prev) => prev.filter((m) => m.id !== messageId));
+        showToast("success", "Message deleted");
+      } else {
+        showToast("error", "Couldn't delete that message. Please try again.");
+      }
     } finally {
       setBusyDm(null);
     }
-  }, [activeConv]);
+  }, [activeConv, showToast]);
 
   // Archiving is per-viewer — it only ever changes what shows in *your* list.
   const setConvArchived = useCallback(async (c: Conversation, next: boolean) => {
@@ -810,11 +841,14 @@ export default function DashboardMessagePanel({ currentUserId, canModerate = fal
       if (r.ok) {
         setActiveConv(null);
         await Promise.all([loadConvs(), loadArchivedConvs()]);
+        showToast("success", next ? "Conversation archived" : "Conversation restored");
+      } else {
+        showToast("error", next ? "Couldn't archive that conversation." : "Couldn't restore that conversation.");
       }
     } finally {
       setBusyConv(null);
     }
-  }, [loadConvs, loadArchivedConvs]);
+  }, [loadConvs, loadArchivedConvs, showToast]);
 
   // Removes the whole conversation for every member, not just you — there's
   // no single "owner" of a DM the way a General topic has an author.
@@ -826,11 +860,14 @@ export default function DashboardMessagePanel({ currentUserId, canModerate = fal
       if (r.ok) {
         setActiveConv(null);
         await Promise.all([loadConvs(), loadArchivedConvs()]);
+        showToast("success", "Conversation deleted");
+      } else {
+        showToast("error", "Couldn't delete that conversation.");
       }
     } finally {
       setBusyConv(null);
     }
-  }, [loadConvs, loadArchivedConvs]);
+  }, [loadConvs, loadArchivedConvs, showToast]);
 
   const startChat = useCallback(async () => {
     const ids = Array.from(picked);
@@ -844,9 +881,11 @@ export default function DashboardMessagePanel({ currentUserId, canModerate = fal
         await loadConvs();
         const conv = (await fetch("/api/conversations", { cache: "no-store" }).then((x) => x.json()).catch(() => ({}))).conversations?.find((c: Conversation) => c.id === d.conversation_id);
         if (conv) void openConv(conv);
+      } else {
+        showToast("error", "Couldn't start that conversation. Please try again.");
       }
     } finally { setSending(false); }
-  }, [picked, groupTitle, loadConvs, openConv]);
+  }, [picked, groupTitle, loadConvs, openConv, showToast]);
 
   const submitReply = useCallback(async () => {
     if (!activeThread || (!reply.trim() && !replyComposer.hasAttachment)) return;
@@ -858,8 +897,10 @@ export default function DashboardMessagePanel({ currentUserId, canModerate = fal
       if (d.comment) setActiveThread((a) => a ? { ...a, comments: [...(a.comments ?? []), { id: d.comment.id, body: d.comment.body, created_at: d.comment.created_at }] } : a);
       setReloadKey((k) => k + 1);
       onCommunicationActivity?.();
+    } else {
+      showToast("error", "Couldn't post that reply. Please try again.");
     }
-  }, [activeThread, reply, replyComposer, onCommunicationActivity]);
+  }, [activeThread, reply, replyComposer, onCommunicationActivity, showToast]);
 
   const input = "w-full rounded-lg border border-sand px-2 py-1.5 text-[12px] text-espresso outline-none bg-white";
   const unreadTotal = convs.reduce((n, c) => n + c.unread, 0);

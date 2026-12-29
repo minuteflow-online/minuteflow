@@ -8,6 +8,7 @@ import SubtaskBoardView from "@/components/SubtaskBoardView";
 import ProjectMessageBoard from "@/components/ProjectMessageBoard";
 import ProjectFiles from "@/components/ProjectFiles";
 import ObjectiveOverview from "@/components/ObjectiveOverview";
+import { useToast } from "@/contexts/ToastProvider";
 import { assigneeNames as subtaskAssigneeNames } from "@/lib/subtaskDisplay";
 import { boardStatus } from "@/lib/subtaskStatusColumns";
 import { collapseRecurringSeries } from "@/lib/taskSchedule";
@@ -270,6 +271,7 @@ function listTitleColor(status: string, dueDate: string | null | undefined, star
 
 export default function VAProjectsTab({ activeProfiles, currentUserId, isAdmin = false, isClient = false, kind }: VAProjectsTabProps) {
   const kindLabel = KIND_LABEL[kind];
+  const { showToast } = useToast();
   const [projects, setProjects] = useState<Project[]>([]);
   const [loading, setLoading] = useState(true);
   const [expandedIds, setExpandedIds] = useState<Set<string>>(new Set());
@@ -553,12 +555,14 @@ export default function VAProjectsTab({ activeProfiles, currentUserId, isAdmin =
       orderById.has(p.id) ? { ...p, sort_order: orderById.get(p.id)! } : p
     ));
     try {
-      await fetch("/api/projects/reorder", {
+      const res = await fetch("/api/projects/reorder", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ ids }),
       });
+      if (!res.ok) throw new Error();
     } catch {
+      showToast("error", "Couldn't save the new order. Please try again.");
       void fetchProjects();
     }
   };
@@ -631,13 +635,14 @@ export default function VAProjectsTab({ activeProfiles, currentUserId, isAdmin =
         }
         setSubtasks((prev) => prev.filter((t) => t.id !== subtaskId));
         setEditingSubId(null);
+        showToast("success", "Subtask moved to trash");
       } catch (error) {
         setEditSubError(error instanceof Error ? error.message : "Failed to delete this subtask.");
       } finally {
         setDeletingSubId(null);
       }
     },
-    []
+    [showToast]
   );
 
   // Trash every selected subtask in one action (same soft-delete as the row).
@@ -665,8 +670,10 @@ export default function VAProjectsTab({ activeProfiles, currentUserId, isAdmin =
     setSubtasks((prev) => prev.filter((t) => !ids.includes(t.id) || failed.has(t.id)));
     setSelectedForDelete(failed);
     if (failed.size > 0) setEditSubError(`${failed.size} subtask${failed.size > 1 ? "s" : ""} couldn't be moved to trash.`);
+    const moved = ids.length - failed.size;
+    if (moved > 0) showToast("success", `${moved} subtask${moved > 1 ? "s" : ""} moved to trash`);
     setBatchDeleting(false);
-  }, [selectedForDelete]);
+  }, [selectedForDelete, showToast]);
 
   const fetchVaAccess = useCallback(async (projectId: string) => {
     try {
@@ -695,13 +702,14 @@ export default function VAProjectsTab({ activeProfiles, currentUserId, isAdmin =
         }
         setOutputSubtasks((prev) => prev.filter((t) => t.id !== taskId));
         setEditingOutputId(null);
+        showToast("success", "Subtask moved to trash");
       } catch (error) {
         setEditSubError(error instanceof Error ? error.message : "Failed to delete this subtask.");
       } finally {
         setDeletingOutputId(null);
       }
     },
-    []
+    [showToast]
   );
 
   // projectId null = every objective/operation of this kind (the landing
@@ -859,6 +867,7 @@ export default function VAProjectsTab({ activeProfiles, currentUserId, isAdmin =
       if (selectedProject?.id === project.id) {
         setSelectedProject((prev) => prev ? { ...prev, is_active: !prev.is_active } : null);
       }
+      showToast("success", `${kindLabel} ${project.is_active ? "deactivated" : "activated"}`);
       void fetchProjects();
     } catch (e) {
       setEditNotice({ type: "error", text: e instanceof Error ? e.message : "Failed to update." });
@@ -874,6 +883,7 @@ export default function VAProjectsTab({ activeProfiles, currentUserId, isAdmin =
         throw new Error(d.error || `HTTP ${res.status}`);
       }
       if (selectedProject?.id === project.id) setSelectedProject(null);
+      showToast("success", `${kindLabel} deleted`);
       void fetchProjects();
     } catch (e) {
       setEditNotice({ type: "error", text: e instanceof Error ? e.message : "Failed to delete." });
@@ -920,6 +930,7 @@ export default function VAProjectsTab({ activeProfiles, currentUserId, isAdmin =
       setCreateProjectStatus("active");
       setCreateLinkedObjectiveId("");
       setShowCreate(false);
+      showToast("success", `${kindLabel} created`);
       if (createParentId) setExpandedIds((prev) => new Set(prev).add(createParentId));
       void fetchProjects();
       if (d.project) setSelectedProject(d.project as Project);
@@ -960,6 +971,7 @@ export default function VAProjectsTab({ activeProfiles, currentUserId, isAdmin =
       }
 
       setEditingSubId(null);
+      showToast("success", "Subtask updated");
       void fetchSubtasks(selectedProject?.id ?? null);
     } catch (e) {
       setEditSubError(e instanceof Error ? e.message : "Failed to save.");
@@ -2008,7 +2020,7 @@ export default function VAProjectsTab({ activeProfiles, currentUserId, isAdmin =
                 teamMembers={activeProfiles}
                 lockedProjectId={selectedProject?.id}
                 onCancel={() => { setAddFormKey((k) => k + 1); setShowAddSubtask(false); }}
-                onSaved={() => { handleSubtaskCreated(); setShowAddSubtask(false); setDashboardRefresh((k) => k + 1); }}
+                onSaved={() => { handleSubtaskCreated(); showToast("success", "Subtask added"); setShowAddSubtask(false); setDashboardRefresh((k) => k + 1); }}
               />
             </div>
           </div>
@@ -2072,6 +2084,7 @@ export default function VAProjectsTab({ activeProfiles, currentUserId, isAdmin =
                 } else {
                   handleSubtaskCreated();
                 }
+                showToast("success", "Subtask added");
                 setShowAddSubtask(false);
                 setDashboardRefresh((k) => k + 1);
               }}

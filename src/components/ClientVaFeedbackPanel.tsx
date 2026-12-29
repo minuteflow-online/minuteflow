@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { useToast } from "@/contexts/ToastProvider";
 
 // Feedback the client's VAs sent to them. Data: /api/client-admin/va-feedback
 // (this org only). Marking it reviewed/actioned with a reply notifies the VA.
@@ -37,6 +38,7 @@ export default function ClientVaFeedbackPanel() {
   const [reloadKey, setReloadKey] = useState(0);
   const [notes, setNotes] = useState<Record<number, string>>({});
   const [busy, setBusy] = useState<string | null>(null);
+  const { showToast } = useToast();
 
   useEffect(() => {
     let cancelled = false;
@@ -55,12 +57,14 @@ export default function ClientVaFeedbackPanel() {
 
   const mark = async (id: number, status: "reviewed" | "actioned") => {
     setBusy(`${id}-${status}`);
-    await fetch("/api/client-admin/va-feedback", {
+    const res = await fetch("/api/client-admin/va-feedback", {
       method: "PATCH",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ id, status, notes: notes[id] ?? "" }),
-    });
+    }).catch(() => null);
     setBusy(null);
+    if (res?.ok) showToast("success", status === "actioned" ? "Marked as actioned" : "Marked as reviewed");
+    else showToast("error", "Couldn't save that. Please try again.");
     setReloadKey((k) => k + 1);
   };
 
