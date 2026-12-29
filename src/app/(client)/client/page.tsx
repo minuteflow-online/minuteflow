@@ -30,7 +30,9 @@ export default async function ClientDashboardPage() {
 
   return (
     <div className="space-y-6">
-      <ClientClockWidget fullName={profile?.full_name ?? ""} orgName={org?.name ?? ""} />
+      {/* Each panel gets the signed-in id from here instead of asking the
+          browser's auth client, which makes every query on the page wait. */}
+      <ClientClockWidget fullName={profile?.full_name ?? ""} orgName={org?.name ?? ""} initialUserId={user!.id} />
 
       {/* Same 3-column shape as the main MinuteFlow dashboard — Messages,
           then the flexible middle column, then Quick Pick + Team on the
@@ -47,16 +49,16 @@ export default async function ClientDashboardPage() {
           </Suspense>
           <ClientMessagingTimeToggle orgId={profile?.organization_id ?? null} />
         </div>
-        <ClientAssignedTasksPanel />
+        <ClientAssignedTasksPanel initialUserId={user!.id} />
         <div className="space-y-5">
-          <ClientChecklistPanel />
+          <ClientChecklistPanel initialUserId={user!.id} />
           <ClientQuickPickPanel orgId={profile?.organization_id ?? null} orgName={org?.name ?? ""} />
           <ClientTeamSidebar />
         </div>
       </div>
 
-      <ClientActivityLogPanel />
-      <ClientBoardPanel />
+      <ClientActivityLogPanel initialUserId={user!.id} />
+      <ClientBoardPanel initialUserId={user!.id} />
     </div>
   );
 }

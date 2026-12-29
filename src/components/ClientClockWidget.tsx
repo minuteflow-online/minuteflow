@@ -23,7 +23,17 @@ function greetingFor(timezone: string): string {
 //
 // Laid out like the staff dashboard's top: the greeting row doubles as the
 // Clock In prompt while idle, and the timer bar appears above it once clocked in.
-export default function ClientClockWidget({ fullName, orgName }: { fullName: string; orgName: string }) {
+/** `initialUserId`: the signed-in client from the server page — skips a
+ *  client-side auth.getUser() that would hold up every other query. */
+export default function ClientClockWidget({
+  fullName,
+  orgName,
+  initialUserId,
+}: {
+  fullName: string;
+  orgName: string;
+  initialUserId?: string;
+}) {
   const supabase = createClient();
   const [userId, setUserId] = useState<string | null>(null);
   const [state, setState] = useState<SessionState>("idle");
@@ -53,7 +63,7 @@ export default function ClientClockWidget({ fullName, orgName }: { fullName: str
 
   useEffect(() => {
     (async () => {
-      const { data: { user } } = await supabase.auth.getUser();
+      const user = initialUserId ? { id: initialUserId } : (await supabase.auth.getUser()).data.user;
       if (!user) return;
       setUserId(user.id);
       const { data } = await supabase

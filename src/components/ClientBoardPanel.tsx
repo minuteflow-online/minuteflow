@@ -5,8 +5,12 @@ import DashboardBoardView from "@/components/DashboardBoardView";
 import { createClient } from "@/lib/supabase/client";
 import type { Profile } from "@/types/database";
 import { fetchClientTeamContext } from "@/lib/clientTeamContext";
+import { sharedGet } from "@/lib/sharedGet";
 
-export default function ClientBoardPanel() {
+/** `initialUserId`: the signed-in client, already known to the server page —
+ *  skips a client-side auth.getUser(), which holds the auth lock and makes
+ *  every other browser query on the page wait behind it. */
+export default function ClientBoardPanel({ initialUserId }: { initialUserId?: string } = {}) {
   const [teamMembers, setTeamMembers] = useState<Profile[]>([]);
   const [viewerId, setViewerId] = useState<string | null>(null);
   const [orgTimezone, setOrgTimezone] = useState("UTC");
@@ -17,9 +21,10 @@ export default function ClientBoardPanel() {
       try {
         const supabase = createClient();
         const [rosterRes, tzResult, userResult] = await Promise.all([
-          fetch("/api/organization-invites"),
+          // Shared with the Assigned Tasks panel's identical request.
+          sharedGet("/api/organization-invites"),
           fetchClientTeamContext<{ timezone?: string; people?: Profile[] }>(),
-          supabase.auth.getUser(),
+          initialUserId ? Promise.resolve({ data: { user: { id: initialUserId } } }) : supabase.auth.getUser(),
         ]);
         setViewerId(userResult.data.user?.id ?? null);
         // Timezone + VA names from the server — a client can't read other
@@ -43,7 +48,7 @@ export default function ClientBoardPanel() {
       }
     }
     load();
-  }, []);
+  }, [initialUserId]);
 
   if (loading) {
     return (

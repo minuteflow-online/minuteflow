@@ -14,7 +14,10 @@ function activityLogFloorIso(): string {
 
 const noop = () => {};
 
-export default function ClientActivityLogPanel() {
+/** `initialUserId`: the signed-in client, already known to the server page —
+ *  skips a client-side auth.getUser(), which holds the auth lock and makes
+ *  every other browser query on the page wait behind it. */
+export default function ClientActivityLogPanel({ initialUserId }: { initialUserId?: string } = {}) {
   const [logs, setLogs] = useState<TimeLog[]>([]);
   const [profiles, setProfiles] = useState<Profile[]>([]);
   const [viewerId, setViewerId] = useState<string>("");
@@ -29,7 +32,7 @@ export default function ClientActivityLogPanel() {
         // people's profiles (or the company settings) directly.
         const [contextData, userResult, logsResult] = await Promise.all([
           fetchClientTeamContext<{ timezone?: string; people?: Profile[] }>(),
-          supabase.auth.getUser(),
+          initialUserId ? Promise.resolve({ data: { user: { id: initialUserId } } }) : supabase.auth.getUser(),
           supabase
             .from("time_logs")
             .select("*")
@@ -47,7 +50,7 @@ export default function ClientActivityLogPanel() {
       }
     }
     load();
-  }, []);
+  }, [initialUserId]);
 
   if (loading) {
     return (

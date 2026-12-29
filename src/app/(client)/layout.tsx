@@ -40,7 +40,7 @@ export default async function ClientLayout({
   return (
     <ToastProvider>
       <div className="min-h-screen bg-cream">
-        <ClientTopNav fullName={fullName} avatarUrl={profile.avatar_url ?? null} roleLabel={roleLabel} />
+        <ClientTopNav fullName={fullName} avatarUrl={profile.avatar_url ?? null} roleLabel={roleLabel} userId={user.id} />
         <ClientMainFrame>{children}</ClientMainFrame>
       </div>
     </ToastProvider>
