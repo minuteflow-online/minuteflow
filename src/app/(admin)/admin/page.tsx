@@ -81,6 +81,7 @@ import { shownInFilters } from "@/lib/filterVisibility";
 import { loadAllPaymentAccounts } from "@/lib/paymentAccounts";
 import { withPayRates } from "@/lib/profilePayRate";
 import { fetchClientOnlyVas, type ClientOnlyVa } from "@/lib/clientOnlyVas";
+import { useToast } from "@/contexts/ToastProvider";
 
 // Each of these renders behind its own `activeTab === "..."` check below, so
 // only one is ever visible at a time — but all 15 used to load eagerly on
@@ -548,6 +549,7 @@ function filterGroupsForRole(
 
 export default function AdminPage() {
   const supabase = createClient();
+  const { showToast } = useToast();
 
   // Active tab + sidebar section (admin | team) — synced to the URL so a
   // refresh (or a bookmarked/shared link) lands back on the same tab.
@@ -1212,11 +1214,13 @@ export default function AdminPage() {
   const handleCaptureNow = async (targetUserId: string) => {
     if (!currentUserId) return;
     const supabase = createClient();
-    await supabase.from("capture_requests").insert({
+    const { error: captureError } = await supabase.from("capture_requests").insert({
       target_user_id: targetUserId,
       requested_by: currentUserId,
       status: "pending",
     });
+    if (captureError) showToast("error", "Couldn't request a capture. Please try again.");
+    else showToast("success", "Capture requested");
     fetchData();
   };
 
@@ -1225,7 +1229,7 @@ export default function AdminPage() {
     const supabase = createClient();
     const activeMembers = monitorMembers.filter((m) => m.status === "live");
     if (activeMembers.length === 0) return;
-    await Promise.all(
+    const captureResults = await Promise.all(
       activeMembers.map((m) =>
         supabase.from("capture_requests").insert({
           target_user_id: m.profile.id,
@@ -1234,6 +1238,9 @@ export default function AdminPage() {
         })
       )
     );
+    const captureOk = captureResults.filter((r) => !r.error).length;
+    if (captureOk > 0) showToast("success", `Capture requested for ${captureOk} ${captureOk === 1 ? "person" : "people"}`);
+    if (captureOk < captureResults.length) showToast("error", "Some capture requests didn't go through. Please try again.");
     fetchData();
   };
 
@@ -1276,7 +1283,7 @@ export default function AdminPage() {
     // decide the Telegram wording — without them this looked exactly like the
     // VA's own end-of-day clock-out (thank-you greeting included), which is
     // what actually happened to Flor on 2026-08-28.
-    await supabase
+    const { error: forceOutError } = await supabase
       .from("sessions")
       .update({
         clocked_in: false,
@@ -1286,6 +1293,8 @@ export default function AdminPage() {
         auto_closed_reason: "admin",
       })
       .eq("user_id", targetUserId);
+    if (forceOutError) showToast("error", "Couldn't clock them out: " + forceOutError.message);
+    else showToast("success", "Clocked out");
 
     // Clear any standing idle/static-screen warning so it doesn't carry into
     // their next session and misfire the idle check.
@@ -1331,11 +1340,13 @@ export default function AdminPage() {
     if (!currentUserId || !messageTarget || !messageText.trim()) return;
     setSendingMessage(true);
     const supabase = createClient();
-    await supabase.from("messages").insert({
+    const { error: messageError } = await supabase.from("messages").insert({
       target_user_id: messageTarget,
       sender_id: currentUserId,
       content: messageText.trim(),
     });
+    if (messageError) showToast("error", "Couldn't send the message. Please try again.");
+    else showToast("success", "Message sent");
     setMessageText("");
     setMessageTarget(null);
     setSendingMessage(false);
@@ -1366,6 +1377,7 @@ export default function AdminPage() {
       return result.error;
     }
 
+    showToast("success", "Correction approved");
     fetchData();
     return null;
   };
@@ -1374,7 +1386,7 @@ export default function AdminPage() {
     if (!currentUserId) return;
     const supabase = createClient();
 
-    await supabase
+    const { error: denyError } = await supabase
       .from("time_correction_requests")
       .update({
         status: "denied",
@@ -1383,6 +1395,8 @@ export default function AdminPage() {
         reviewed_at: new Date().toISOString(),
       })
       .eq("id", request.id);
+    if (denyError) showToast("error", "Couldn't deny that correction. Please try again.");
+    else showToast("success", "Correction denied");
 
     fetchData();
   };
@@ -1440,7 +1454,7 @@ export default function AdminPage() {
     }
     // If no custom amount, the break logs that were already flipped to non-billable at clock-out stay as is
 
-    await supabase
+    const { error: breakApproveError } = await supabase
       .from("break_correction_requests")
       .update({
         status: "approved",
@@ -1450,6 +1464,8 @@ export default function AdminPage() {
         reviewed_at: new Date().toISOString(),
       })
       .eq("id", req.id);
+    if (breakApproveError) showToast("error", "Couldn't approve that break correction. Please try again.");
+    else showToast("success", "Break correction approved");
 
     fetchData();
   };
@@ -1465,7 +1481,7 @@ export default function AdminPage() {
       .update({ billable: false })
       .in("id", req.break_log_ids);
 
-    await supabase
+    const { error: breakDenyError } = await supabase
       .from("break_correction_requests")
       .update({
         status: "denied",
@@ -1474,6 +1490,8 @@ export default function AdminPage() {
         reviewed_at: new Date().toISOString(),
       })
       .eq("id", req.id);
+    if (breakDenyError) showToast("error", "Couldn't deny that break correction. Please try again.");
+    else showToast("success", "Break correction denied");
 
     fetchData();
   };
@@ -1484,12 +1502,14 @@ export default function AdminPage() {
     if (!currentUserId) return;
     const supabase = createClient();
 
-    await supabase
+    const { error: manualApproveError } = await supabase
       .from("time_logs")
       .update({
         manual_status: "approved",
       })
       .eq("id", entry.id);
+    if (manualApproveError) showToast("error", "Couldn't approve that entry. Please try again.");
+    else showToast("success", "Manual entry approved");
 
     fetchData();
   };
@@ -1498,12 +1518,14 @@ export default function AdminPage() {
     if (!currentUserId) return;
     const supabase = createClient();
 
-    await supabase
+    const { error: manualDenyError } = await supabase
       .from("time_logs")
       .update({
         manual_status: "denied",
       })
       .eq("id", entry.id);
+    if (manualDenyError) showToast("error", "Couldn't deny that entry. Please try again.");
+    else showToast("success", "Manual entry denied");
 
     fetchData();
   };
@@ -2633,6 +2655,7 @@ function TeamManagementTab({
   canManageRoles: boolean;
   currentUserId: string | null;
 }) {
+  const { showToast } = useToast();
   const [showAddForm, setShowAddForm] = useState(false);
   const [showClientOnly, setShowClientOnly] = useState(true);
   const [addLoading, setAddLoading] = useState(false);
@@ -2870,6 +2893,7 @@ function TeamManagementTab({
         setDeleteError(data.error || "Failed to delete user");
       } else {
         setDeleteTarget(null);
+        showToast("success", "User deleted");
         fetchData();
       }
     } catch {
@@ -2892,11 +2916,13 @@ function TeamManagementTab({
     if (!paymentAccountsTarget) return;
     setSavingPaymentAccounts(true);
     try {
-      await fetch("/api/users", {
+      const paymentRes = await fetch("/api/users", {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ user_id: paymentAccountsTarget.id, payment_accounts: paymentAccountsForm }),
       });
+      if (paymentRes.ok) showToast("success", "Payment details saved");
+      else showToast("error", "Couldn't save the payment details. Please try again.");
       fetchData();
       setPaymentAccountsTarget(null);
     } catch { /* silently fail */ }
@@ -2939,14 +2965,17 @@ function TeamManagementTab({
       .eq("manager_id", teamAssignTarget.id);
 
     // Insert new assignments
+    let assignError: { message: string } | null = null;
     if (teamAssignments.length > 0) {
-      await supabase.from("team_assignments").insert(
+      ({ error: assignError } = await supabase.from("team_assignments").insert(
         teamAssignments.map((vaId) => ({
           manager_id: teamAssignTarget.id,
           va_id: vaId,
         }))
-      );
+      ));
     }
+    if (assignError) showToast("error", "Couldn't save the team assignments: " + assignError.message);
+    else showToast("success", "Team assignments saved");
 
     setSavingAssignments(false);
     setTeamAssignTarget(null);
@@ -3111,6 +3140,7 @@ function TeamManagementTab({
       });
 
       if (res.ok) {
+        showToast("success", "Saved");
         fetchData();
       } else {
         const data = await res.json().catch(() => ({}));
@@ -3664,7 +3694,12 @@ function TeamManagementTab({
                             headers: { "Content-Type": "application/json" },
                             body: JSON.stringify({ user_id: p.id, is_active: newVal }),
                           });
-                          if (res.ok) fetchData();
+                          if (res.ok) {
+                            fetchData();
+                            showToast("success", newVal ? "Account activated" : "Account deactivated");
+                          } else {
+                            showToast("error", "Couldn't change that account. Please try again.");
+                          }
                         } catch { /* silent */ }
                       }}
                       className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-[10px] font-semibold transition-all cursor-pointer ${
@@ -3871,7 +3906,12 @@ function TeamManagementTab({
                               headers: { "Content-Type": "application/json" },
                               body: JSON.stringify({ user_id: p.id, can_see_available_tasks: newVal }),
                             });
-                            if (res.ok) fetchData();
+                            if (res.ok) {
+                              fetchData();
+                              showToast("success", newVal ? "Available Tasks shown" : "Available Tasks hidden");
+                            } else {
+                              showToast("error", "Couldn't save that change. Please try again.");
+                            }
                           } catch { /* silent */ }
                         }}
                         className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-semibold transition-all cursor-pointer ${
@@ -3893,7 +3933,12 @@ function TeamManagementTab({
                               headers: { "Content-Type": "application/json" },
                               body: JSON.stringify({ user_id: p.id, visible_for_collaboration: newVal }),
                             });
-                            if (res.ok) fetchData();
+                            if (res.ok) {
+                              fetchData();
+                              showToast("success", newVal ? "Open to collaboration" : "Hidden from collaboration");
+                            } else {
+                              showToast("error", "Couldn't save that change. Please try again.");
+                            }
                           } catch { /* silent */ }
                         }}
                         className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-semibold transition-all cursor-pointer ${
@@ -4075,11 +4120,13 @@ function TeamManagementTab({
                                       requires_extension: newVal,
                                     };
                                     if (newVal) payload.extension_popup_shown = false;
-                                    await fetch("/api/users", {
+                                    const userRes = await fetch("/api/users", {
                                       method: "PATCH",
                                       headers: { "Content-Type": "application/json" },
                                       body: JSON.stringify(payload),
                                     });
+                                    if (userRes.ok) showToast("success", newVal ? "Extension now required" : "Extension no longer required");
+                                    else showToast("error", "Couldn't save that change. Please try again.");
                                     fetchData();
                                   }}
                                   className="text-[11px] text-terracotta hover:underline font-medium cursor-pointer"
@@ -4111,11 +4158,13 @@ They will stop receiving paystubs, memos, broadcasts, budget replies and every o
                                   ) {
                                     return;
                                   }
-                                  await fetch("/api/users", {
+                                  const userRes = await fetch("/api/users", {
                                     method: "PATCH",
                                     headers: { "Content-Type": "application/json" },
                                     body: JSON.stringify({ user_id: p.id, emails_disabled: turningOff }),
                                   });
+                                  if (userRes.ok) showToast("success", turningOff ? "Emails turned off" : "Emails turned back on");
+                                  else showToast("error", "Couldn't save that change. Please try again.");
                                   fetchData();
                                 }}
                                 className="mt-[2px] h-3.5 w-3.5 rounded border-sand accent-terracotta cursor-pointer"
@@ -4146,11 +4195,13 @@ They will not be able to clock in or start a timer. They can still sign in, work
                                   ) {
                                     return;
                                   }
-                                  await fetch("/api/users", {
+                                  const userRes = await fetch("/api/users", {
                                     method: "PATCH",
                                     headers: { "Content-Type": "application/json" },
                                     body: JSON.stringify({ user_id: p.id, clock_in_disabled: turningOff }),
                                   });
+                                  if (userRes.ok) showToast("success", turningOff ? "Clock in disabled" : "Clock in enabled");
+                                  else showToast("error", "Couldn't save that change. Please try again.");
                                   fetchData();
                                 }}
                                 className="mt-[2px] h-3.5 w-3.5 rounded border-sand accent-terracotta cursor-pointer"
@@ -4170,11 +4221,13 @@ They will not be able to clock in or start a timer. They can still sign in, work
                                 type="checkbox"
                                 checked={Boolean(p.hidden_from_filters)}
                                 onChange={async (e) => {
-                                  await fetch("/api/users", {
+                                  const userRes = await fetch("/api/users", {
                                     method: "PATCH",
                                     headers: { "Content-Type": "application/json" },
                                     body: JSON.stringify({ user_id: p.id, hidden_from_filters: e.target.checked }),
                                   });
+                                  if (userRes.ok) showToast("success", e.target.checked ? "Hidden from filter lists" : "Shown in filter lists");
+                                  else showToast("error", "Couldn't save that change. Please try again.");
                                   fetchData();
                                 }}
                                 className="mt-[2px] h-3.5 w-3.5 rounded border-sand accent-terracotta cursor-pointer"
@@ -4209,7 +4262,7 @@ For when their desktop app is broken — they'll be able to start or resume a ta
                                       ) {
                                         return;
                                       }
-                                      await fetch("/api/users", {
+                                      const userRes = await fetch("/api/users", {
                                         method: "PATCH",
                                         headers: { "Content-Type": "application/json" },
                                         body: JSON.stringify({
@@ -4219,6 +4272,8 @@ For when their desktop app is broken — they'll be able to start or resume a ta
                                             : null,
                                         }),
                                       });
+                                      if (userRes.ok) showToast("success", grant ? "Website tracking allowed for 24 hours" : "Website tracking override removed");
+                                      else showToast("error", "Couldn't save that change. Please try again.");
                                       fetchData();
                                     }}
                                     className="mt-[2px] h-3.5 w-3.5 rounded border-sand accent-terracotta cursor-pointer"
@@ -4297,11 +4352,13 @@ For when their desktop app is broken — they'll be able to start or resume a ta
                                           const next = e.target.checked
                                             ? [...current, bundle.key]
                                             : current.filter((k) => k !== bundle.key);
-                                          await fetch("/api/users", {
+                                          const userRes = await fetch("/api/users", {
                                             method: "PATCH",
                                             headers: { "Content-Type": "application/json" },
                                             body: JSON.stringify({ user_id: p.id, admin_permissions: next }),
                                           });
+                                          if (userRes.ok) showToast("success", "Permissions updated");
+                                          else showToast("error", "Couldn't save that change. Please try again.");
                                           fetchData();
                                         }}
                                         className="mt-0.5 h-3.5 w-3.5 rounded border-sand text-terracotta focus:ring-terracotta cursor-pointer"
@@ -4847,6 +4904,7 @@ interface ClientMapping {
 }
 
 function AccountsTab({ isFullAdmin }: { isFullAdmin: boolean }) {
+  const { showToast } = useToast();
   const [accounts, setAccounts] = useState<AccountRow[]>([]);
   const [allClients, setAllClients] = useState<ClientRow[]>([]);
   const [mappings, setMappings] = useState<AccountMapping[]>([]);
@@ -4909,25 +4967,30 @@ function AccountsTab({ isFullAdmin }: { isFullAdmin: boolean }) {
     }
     setNewName("");
     setShowAddForm(false);
+    showToast("success", "Account added");
     fetchAccounts();
   };
 
   const handleToggleActive = async (acc: AccountRow) => {
-    await fetch("/api/accounts", {
+    const accRes = await fetch("/api/accounts", {
       method: "PATCH",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ id: acc.id, active: !acc.active }),
     });
+    if (accRes.ok) showToast("success", acc.active ? "Account hidden" : "Account shown");
+    else showToast("error", "Couldn't change that account. Please try again.");
     fetchAccounts();
   };
 
   const handleSaveEdit = async (id: number) => {
     if (!editName.trim()) return;
-    await fetch("/api/accounts", {
+    const accRes = await fetch("/api/accounts", {
       method: "PATCH",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ id, name: editName.trim() }),
     });
+    if (accRes.ok) showToast("success", "Account renamed");
+    else showToast("error", "Couldn't rename that account. Please try again.");
     setEditingId(null);
     fetchAccounts();
   };
@@ -4935,11 +4998,13 @@ function AccountsTab({ isFullAdmin }: { isFullAdmin: boolean }) {
   const handleSaveRate = async (id: number) => {
     const rate = editRate.trim() === "" ? null : parseFloat(editRate);
     if (rate !== null && isNaN(rate)) return;
-    await fetch("/api/accounts", {
+    const accRes = await fetch("/api/accounts", {
       method: "PATCH",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ id, billing_rate: rate }),
     });
+    if (accRes.ok) showToast("success", "Billing rate saved");
+    else showToast("error", "Couldn't save the billing rate. Please try again.");
     setEditingRateId(null);
     setEditRate("");
     fetchAccounts();
@@ -4965,33 +5030,39 @@ function AccountsTab({ isFullAdmin }: { isFullAdmin: boolean }) {
     // fixing the weekly cap shouldn't have their daily cap quietly cleared
     // because of a typo in the other box.
     if (daily === undefined || weekly === undefined) return;
-    await fetch("/api/accounts", {
+    const accRes = await fetch("/api/accounts", {
       method: "PATCH",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ id, daily_hours_budget: daily, weekly_hours_budget: weekly }),
     });
+    if (accRes.ok) showToast("success", "Hour budget saved");
+    else showToast("error", "Couldn't save the hour budget. Please try again.");
     setEditingBudgetId(null);
     fetchAccounts();
   };
 
   const handleLinkClient = async (accountId: number, clientId: string) => {
     if (!clientId) return;
-    await fetch("/api/accounts", {
+    const accRes = await fetch("/api/accounts", {
       method: "PATCH",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ id: accountId, linkClientId: parseInt(clientId) }),
     });
+    if (accRes.ok) showToast("success", "Client linked");
+    else showToast("error", "Couldn't link that client. Please try again.");
     setLinkAccountId(null);
     setLinkClientId("");
     fetchAccounts();
   };
 
   const handleUnlinkClient = async (accountId: number, clientId: number) => {
-    await fetch("/api/accounts", {
+    const accRes = await fetch("/api/accounts", {
       method: "PATCH",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ id: accountId, unlinkClientId: clientId }),
     });
+    if (accRes.ok) showToast("success", "Client unlinked");
+    else showToast("error", "Couldn't unlink that client. Please try again.");
     fetchAccounts();
   };
 
@@ -5366,6 +5437,7 @@ const PAYMENT_TERMS_OPTIONS = [
 ] as const;
 
 function ClientsTab({ isFullAdmin }: { isFullAdmin: boolean }) {
+  const { showToast } = useToast();
   const supabase = createClient();
   const [clients, setClients] = useState<Client[]>([]);
   const [mappings, setMappings] = useState<ClientMapping[]>([]);
@@ -5596,6 +5668,7 @@ function ClientsTab({ isFullAdmin }: { isFullAdmin: boolean }) {
         setSaving(false);
         return;
       }
+      showToast("success", "Client deleted");
       await fetchClients();
       backToList();
     } catch {
@@ -6073,6 +6146,7 @@ No invoices, receipts or payment reminders will be sent to them.`
 /* ── Organization Tab ──────────────────────────────────────── */
 
 function OrganizationTab() {
+  const { showToast } = useToast();
   const supabase = createClient();
   const [settings, setSettings] = useState<OrganizationSettings | null>(null);
   const [loadingSettings, setLoadingSettings] = useState(true);
@@ -6231,6 +6305,7 @@ function OrganizationTab() {
       setTplError(data.error || "Failed to save template.");
     } else {
       setOrgTemplates(prev => [...prev, data.template as PaymentTemplate]);
+      showToast("success", "Template added");
       setNewTplName("");
       setNewTplItems([{ label: "", amount_type: "fixed", value: "" }]);
     }
@@ -6258,13 +6333,19 @@ function OrganizationTab() {
       setTplError(data.error || "Failed to update template.");
     } else {
       setOrgTemplates(prev => prev.map(t => t.id === editingTpl.id ? data.template as PaymentTemplate : t));
+      showToast("success", "Template updated");
       setEditingTpl(null);
     }
   };
 
   const handleDeleteTemplate = async (id: number) => {
     const res = await fetch(`/api/payment-templates?id=${id}`, { method: "DELETE" });
-    if (res.ok) setOrgTemplates(prev => prev.filter(t => t.id !== id));
+    if (res.ok) {
+      setOrgTemplates(prev => prev.filter(t => t.id !== id));
+      showToast("success", "Template deleted");
+    } else {
+      showToast("error", "Couldn't delete that template. Please try again.");
+    }
   };
 
   const handleSave = async () => {
@@ -7174,6 +7255,7 @@ function SortingReviewTab({
   fetchData: () => void;
   orgTimezone: string;
 }) {
+  const { showToast } = useToast();
   const [editingId, setEditingId] = useState<number | null>(null);
   const [editAccount, setEditAccount] = useState("");
   const [editClient, setEditClient] = useState("");
@@ -7182,7 +7264,7 @@ function SortingReviewTab({
   const handleBillInternal = async (review: SortingReview) => {
     if (!currentUserId) return;
     const supabase = createClient();
-    await supabase
+    const { error: sortError } = await supabase
       .from("sorting_review")
       .update({
         status: "approved",
@@ -7191,6 +7273,8 @@ function SortingReviewTab({
         reviewed_at: new Date().toISOString(),
       })
       .eq("id", review.id);
+    if (sortError) showToast("error", "Couldn't save that. Please try again.");
+    else showToast("success", "Marked as internal");
     fetchData();
   };
 
@@ -7204,7 +7288,7 @@ function SortingReviewTab({
   const handleSaveReassign = async () => {
     if (!currentUserId || !editingId) return;
     const supabase = createClient();
-    await supabase
+    const { error: sortError } = await supabase
       .from("sorting_review")
       .update({
         status: "reassigned",
@@ -7216,6 +7300,8 @@ function SortingReviewTab({
         reviewed_at: new Date().toISOString(),
       })
       .eq("id", editingId);
+    if (sortError) showToast("error", "Couldn't save that. Please try again.");
+    else showToast("success", "Billed to client");
     setEditingId(null);
     fetchData();
   };
@@ -7223,7 +7309,7 @@ function SortingReviewTab({
   const handleApproveAsIs = async (review: SortingReview) => {
     if (!currentUserId) return;
     const supabase = createClient();
-    await supabase
+    const { error: sortError } = await supabase
       .from("sorting_review")
       .update({
         status: "approved",
@@ -7234,6 +7320,8 @@ function SortingReviewTab({
         reviewed_at: new Date().toISOString(),
       })
       .eq("id", review.id);
+    if (sortError) showToast("error", "Couldn't save that. Please try again.");
+    else showToast("success", "Approved as is");
     fetchData();
   };
 
@@ -7888,6 +7976,7 @@ interface LineItemDraft {
 }
 
 function InvoicesTab({ profiles, orgTimezone }: { profiles: Profile[]; orgTimezone: string }) {
+  const { showToast } = useToast();
   const [view, setView] = useState<InvoiceView>("list");
   const [invoices, setInvoices] = useState<Invoice[]>([]);
   // Every real payment row — "Paid" sums the ones belonging to the invoices in
@@ -8975,6 +9064,8 @@ function InvoicesTab({ profiles, orgTimezone }: { profiles: Profile[]; orgTimezo
     invoiceSavingRef.current = false;
     setSaving(false);
 
+    showToast("success", sendNow && billingEmail ? "Invoice created and sent" : "Invoice created");
+
     // Reset create form
     setSelectedClientId(null);
     setSelectedAccount("");
@@ -9078,6 +9169,7 @@ function InvoicesTab({ profiles, orgTimezone }: { profiles: Profile[]; orgTimezo
 
     if (!newInvoice) {
       setSaving(false);
+      showToast("error", "Couldn't create the invoice. Please try again.");
       return;
     }
 
@@ -9097,6 +9189,7 @@ function InvoicesTab({ profiles, orgTimezone }: { profiles: Profile[]; orgTimezo
     });
 
     setSaving(false);
+    showToast("success", "Invoice created");
     setView("list");
     setSelectedClientId(null);
     setManualDescription("");
@@ -9184,6 +9277,8 @@ function InvoicesTab({ profiles, orgTimezone }: { profiles: Profile[]; orgTimezo
       }).catch(() => {/* non-fatal */});
     }
 
+    showToast("success", "Payment recorded");
+
     // Reset form
     setPaymentAmount("");
     setPaymentDate(new Date().toISOString().split("T")[0]);
@@ -9243,6 +9338,7 @@ function InvoicesTab({ profiles, orgTimezone }: { profiles: Profile[]; orgTimezo
     }
 
     setInvoicePayments((prev) => prev.filter((p) => p.id !== payment.id));
+    showToast("success", "Payment deleted");
     setDeletingPaymentId(null);
     fetchInvoices();
   };
@@ -9399,6 +9495,7 @@ function InvoicesTab({ profiles, orgTimezone }: { profiles: Profile[]; orgTimezo
         return;
       }
       const updated = await shiftInvoiceTotals(invoice, delta);
+      if (updated) showToast("success", "Items added to the invoice");
       if (updated) await openInvoiceDetail(updated);
       else alert("Items were added but the invoice total didn't update. Please refresh and check the total.");
       fetchInvoices();
@@ -9455,6 +9552,7 @@ function InvoicesTab({ profiles, orgTimezone }: { profiles: Profile[]; orgTimezo
     const updated = await shiftInvoiceTotals(invoice, Number(exp.amount));
     setExpenseBusyId(null);
     setExpensePickerOpen(false);
+    if (updated) showToast("success", "Expense added");
     if (updated) await openInvoiceDetail(updated);
     else alert("The expense was added but the invoice total didn't update. Please refresh and check the total.");
     fetchInvoices();
@@ -9471,6 +9569,7 @@ function InvoicesTab({ profiles, orgTimezone }: { profiles: Profile[]; orgTimezo
     }
     const updated = await shiftInvoiceTotals(invoice, -Number(li.amount));
     setExpenseBusyId(null);
+    if (updated) showToast("success", "Expense removed");
     if (updated) await openInvoiceDetail(updated);
     fetchInvoices();
   };
@@ -9705,19 +9804,23 @@ function InvoicesTab({ profiles, orgTimezone }: { profiles: Profile[]; orgTimezo
 
   /* ── Mark as Ready to Send ────────────────────────────────── */
   const handleMarkReadyToSend = async (invoice: Invoice) => {
-    await supabase
+    const { error: statusError } = await supabase
       .from("invoices")
       .update({ status: "ready_to_send" as Invoice["status"] })
       .eq("id", invoice.id);
+    if (statusError) showToast("error", "Couldn't change the status. Please try again.");
+    else showToast("success", "Marked ready to send");
     setSelectedInvoice((prev) => prev ? { ...prev, status: "ready_to_send" as Invoice["status"] } : null);
     fetchInvoices();
   };
 
   const handleRevertToDraft = async (invoice: Invoice) => {
-    await supabase
+    const { error: statusError } = await supabase
       .from("invoices")
       .update({ status: "draft" as Invoice["status"] })
       .eq("id", invoice.id);
+    if (statusError) showToast("error", "Couldn't change the status. Please try again.");
+    else showToast("success", "Moved back to draft");
     setSelectedInvoice((prev) => prev ? { ...prev, status: "draft" as Invoice["status"] } : null);
     fetchInvoices();
   };
@@ -9726,7 +9829,9 @@ function InvoicesTab({ profiles, orgTimezone }: { profiles: Profile[]; orgTimezo
 
   const handleToggleReminderDirect = async (inv: Invoice) => {
     const newValue = !inv.reminder_enabled;
-    await supabase.from("invoices").update({ reminder_enabled: newValue }).eq("id", inv.id);
+    const { error: reminderError } = await supabase.from("invoices").update({ reminder_enabled: newValue }).eq("id", inv.id);
+    if (reminderError) showToast("error", "Couldn't change the reminder. Please try again.");
+    else showToast("success", newValue ? "Reminders turned on" : "Reminders turned off");
     const updated = { ...inv, reminder_enabled: newValue };
     setSelectedInvoice(updated);
     setInvoices((prev) => prev.map((i) => (i.id === inv.id ? updated : i)));
@@ -9791,7 +9896,7 @@ function InvoicesTab({ profiles, orgTimezone }: { profiles: Profile[]; orgTimezo
       ? JSON.stringify(filledCustomItems.map(i => ({ description: i.description, amount: parseFloat(i.amount) || 0 })))
       : null;
 
-    await supabase.from("invoices").update(updateData).eq("id", selectedInvoice.id);
+    const { error: invoiceUpdateError } = await supabase.from("invoices").update(updateData).eq("id", selectedInvoice.id);
 
     // Close out the absorbed invoices so their balance isn't carried or
     // reminded a second time, then let the payment rows re-derive status — a
@@ -9928,6 +10033,8 @@ function InvoicesTab({ profiles, orgTimezone }: { profiles: Profile[]; orgTimezo
         : null
     );
 
+    if (invoiceUpdateError) showToast("error", "Couldn't save the invoice: " + invoiceUpdateError.message);
+    else showToast("success", "Invoice updated");
     setEditingInvoice(false);
     setSavingEdit(false);
     fetchInvoices();
@@ -9989,6 +10096,7 @@ function InvoicesTab({ profiles, orgTimezone }: { profiles: Profile[]; orgTimezo
         }),
       }).catch(() => {/* non-fatal */});
     }
+    showToast("success", "Marked as paid");
     fetchInvoices();
   };
 
@@ -10016,30 +10124,37 @@ function InvoicesTab({ profiles, orgTimezone }: { profiles: Profile[]; orgTimezo
           : null
       );
     }
+    showToast("success", "Marked as unpaid");
     fetchInvoices();
   };
 
   /* ── Trash invoice (soft delete) ─────────────────────────── */
 
   const handleTrashInvoice = async (invoice: Invoice) => {
-    await supabase
+    const { error: trashError } = await supabase
       .from("invoices")
       .update({ status: "trash" as const })
       .eq("id", invoice.id);
+    if (trashError) showToast("error", "Couldn't move that invoice to Trash. Please try again.");
+    else showToast("success", "Invoice moved to Trash");
     fetchInvoices();
   };
 
   const handleEmptyTrash = async () => {
     if (!confirm("Permanently delete all trashed invoices? This cannot be undone.")) return;
-    await supabase.from("invoices").delete().eq("status", "trash");
+    const { error: emptyError } = await supabase.from("invoices").delete().eq("status", "trash");
+    if (emptyError) showToast("error", "Couldn't empty the Trash. Please try again.");
+    else showToast("success", "Trash emptied");
     fetchInvoices();
   };
 
   const handleRestoreInvoice = async (invoice: Invoice) => {
-    await supabase
+    const { error: restoreError } = await supabase
       .from("invoices")
       .update({ status: "draft" as const })
       .eq("id", invoice.id);
+    if (restoreError) showToast("error", "Couldn't restore that invoice. Please try again.");
+    else showToast("success", "Invoice restored to drafts");
     fetchInvoices();
     setStatusFilter("draft");
   };
@@ -10055,23 +10170,29 @@ function InvoicesTab({ profiles, orgTimezone }: { profiles: Profile[]; orgTimezo
     const mirrorNotesPrefix = `Invoice #${invoice.invoice_number}`;
     await supabase.from("financial_payments").delete().eq("notes", mirrorNotesPrefix);
     await supabase.from("financial_payments").delete().like("notes", `${mirrorNotesPrefix} — %`);
-    await supabase.from("invoices").delete().eq("id", invoice.id);
+    const { error: deleteInvoiceError } = await supabase.from("invoices").delete().eq("id", invoice.id);
+    if (deleteInvoiceError) showToast("error", "Couldn't delete that invoice. Please try again.");
+    else showToast("success", "Invoice permanently deleted");
     fetchInvoices();
   };
 
   const handleArchiveInvoice = async (invoice: Invoice) => {
-    await supabase
+    const { error: archiveError } = await supabase
       .from("invoices")
       .update({ status: "archived" as const })
       .eq("id", invoice.id);
+    if (archiveError) showToast("error", "Couldn't archive that invoice. Please try again.");
+    else showToast("success", "Invoice archived");
     fetchInvoices();
   };
 
   const handleUnarchiveInvoice = async (invoice: Invoice) => {
-    await supabase
+    const { error: unarchiveError } = await supabase
       .from("invoices")
       .update({ status: "paid" as const })
       .eq("id", invoice.id);
+    if (unarchiveError) showToast("error", "Couldn't unarchive that invoice. Please try again.");
+    else showToast("success", "Invoice unarchived");
     fetchInvoices();
     setStatusFilter("paid");
   };
@@ -10188,6 +10309,7 @@ function InvoicesTab({ profiles, orgTimezone }: { profiles: Profile[]; orgTimezo
     setRemovedLineItems([]);
     invoiceSavingRef.current = false;
     setSaving(false);
+    showToast("success", "Draft saved");
     await fetchInvoices();
     await openInvoiceDetail(newInvoice as unknown as Invoice);
   };
@@ -12965,10 +13087,12 @@ function InvoicesTab({ profiles, orgTimezone }: { profiles: Profile[]; orgTimezo
                             {isSettled ? (
                               <button
                                 onClick={async () => {
-                                  await supabase
+                                  const { error: settleError } = await supabase
                                     .from("financial_expenses")
                                     .update({ reimbursed: false })
                                     .eq("id", li.expense_id as number);
+                                  if (settleError) showToast("error", "Couldn't save that. Please try again.");
+                                  else showToast("success", "Marked unsettled");
                                   setExpenseSettledMap((prev) => ({ ...prev, [li.expense_id as number]: false }));
                                 }}
                                 className="inline-block rounded-full px-2 py-0.5 text-[10px] font-semibold bg-sage-soft text-sage hover:bg-red-100 hover:text-red-600 cursor-pointer transition-colors"
@@ -12978,10 +13102,12 @@ function InvoicesTab({ profiles, orgTimezone }: { profiles: Profile[]; orgTimezo
                             ) : (
                               <button
                                 onClick={async () => {
-                                  await supabase
+                                  const { error: settleError } = await supabase
                                     .from("financial_expenses")
                                     .update({ reimbursed: true })
                                     .eq("id", li.expense_id as number);
+                                  if (settleError) showToast("error", "Couldn't save that. Please try again.");
+                                  else showToast("success", "Marked settled");
                                   setExpenseSettledMap((prev) => ({ ...prev, [li.expense_id as number]: true }));
                                 }}
                                 className="inline-block rounded-full px-2 py-0.5 text-[10px] font-semibold bg-parchment text-bark hover:bg-amber-100 hover:text-amber-700 cursor-pointer transition-colors"
