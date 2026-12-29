@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState, useCallback } from "react";
+import { useToast } from "@/contexts/ToastProvider";
 
 type RequestType = "time_off" | "schedule_change" | "pay_question" | "general";
 type RequestStatus = "pending" | "approved" | "denied" | "noted";
@@ -39,6 +40,7 @@ function fmtDate(iso: string) {
 }
 
 export default function VaRequestsAdminTab() {
+  const { showToast } = useToast();
   const [requests, setRequests] = useState<VaRequest[]>([]);
   const [loading, setLoading] = useState(true);
   const [adminNotes, setAdminNotes] = useState<Record<number, string>>({});
@@ -62,14 +64,16 @@ export default function VaRequestsAdminTab() {
   const handleReview = useCallback(async (id: number, status: RequestStatus) => {
     const key = `${id}-${status}`;
     setProcessing((p) => ({ ...p, [key]: true }));
-    await fetch(`/api/va-requests?id=${id}`, {
+    const res = await fetch(`/api/va-requests?id=${id}`, {
       method: "PATCH",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ status, admin_notes: adminNotes[id] || null }),
     });
+    if (res.ok) showToast("success", status === "approved" ? "Request approved" : status === "denied" ? "Request declined" : "Marked as noted");
+    else showToast("error", "Couldn't save that. Please try again.");
     await fetchRequests();
     setProcessing((p) => ({ ...p, [key]: false }));
-  }, [adminNotes, fetchRequests]);
+  }, [adminNotes, fetchRequests, showToast]);
 
   const requesters = Array.from(
     new Map(requests.map((r) => [r.user_id, r.requester_name || "Unknown"])).entries()

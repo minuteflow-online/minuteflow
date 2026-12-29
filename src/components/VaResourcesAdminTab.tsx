@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState, useCallback } from "react";
+import { useToast } from "@/contexts/ToastProvider";
 
 interface VaResource {
   id: string;
@@ -28,6 +29,7 @@ const TYPE_COLORS: Record<string, { bg: string; text: string }> = {
 };
 
 export default function VaResourcesAdminTab() {
+  const { showToast } = useToast();
   const [resources, setResources] = useState<VaResource[]>([]);
   const [loading, setLoading] = useState(true);
   const [filterType, setFilterType] = useState<ResourceType | "all">("all");
@@ -100,12 +102,13 @@ export default function VaResourcesAdminTab() {
       setNewUrl("");
       setNewSortOrder("0");
       setShowAddForm(false);
+      showToast("success", "Resource added");
     } catch {
       setSaveError("Network error.");
     } finally {
       setSaving(false);
     }
-  }, [newType, newTitle, newContent, newUrl, newSortOrder]);
+  }, [newType, newTitle, newContent, newUrl, newSortOrder, showToast]);
 
   const handleToggleActive = useCallback(async (resource: VaResource) => {
     const res = await fetch(`/api/va-resources?id=${resource.id}`, {
@@ -117,16 +120,22 @@ export default function VaResourcesAdminTab() {
       setResources((prev) =>
         prev.map((r) => r.id === resource.id ? { ...r, is_active: !r.is_active } : r)
       );
+      showToast("success", resource.is_active ? "Resource hidden" : "Resource shown");
+    } else {
+      showToast("error", "Couldn't change that resource. Please try again.");
     }
-  }, []);
+  }, [showToast]);
 
   const handleDelete = useCallback(async (id: string) => {
     if (!confirm("Delete this resource? This cannot be undone.")) return;
     const res = await fetch(`/api/va-resources?id=${id}`, { method: "DELETE" });
     if (res.ok) {
       setResources((prev) => prev.filter((r) => r.id !== id));
+      showToast("success", "Resource deleted");
+    } else {
+      showToast("error", "Couldn't delete that resource. Please try again.");
     }
-  }, []);
+  }, [showToast]);
 
   const startEdit = useCallback((r: VaResource) => {
     setEditingId(r.id);
@@ -156,8 +165,11 @@ export default function VaResourcesAdminTab() {
         prev.map((r) => r.id === editingId ? data.resource : r)
       );
       setEditingId(null);
+      showToast("success", "Resource updated");
+    } else {
+      showToast("error", "Couldn't save that resource. Please try again.");
     }
-  }, [editingId, editTitle, editContent, editUrl, editSortOrder]);
+  }, [editingId, editTitle, editContent, editUrl, editSortOrder, showToast]);
 
   const filteredResources = filterType === "all"
     ? resources

@@ -27,6 +27,7 @@ import RevisionBadge from "@/components/RevisionBadge";
 import RecurringBadge from "@/components/RecurringBadge";
 import RecurringScopeDialog from "@/components/ui/RecurringScopeDialog";
 import type { RecurringScope } from "@/lib/recurringScope";
+import { useToast } from "@/contexts/ToastProvider";
 
 const TABLE_COLUMNS: ColumnDef[] = [
   { key: "task_name", label: "Task Name", defaultWidth: 180 },
@@ -442,6 +443,7 @@ export default function TaskAssignmentsAdminTab({
   profiles,
   orgTimezone,
 }: TaskAssignmentsAdminTabProps) {
+  const { showToast } = useToast();
   const supabase = useMemo(() => createClient(), []);
   const activeProfiles = profiles.filter((p) => p.is_active !== false);
   const assignedByProfiles = activeProfiles.filter(
@@ -742,7 +744,11 @@ export default function TaskAssignmentsAdminTab({
             `/api/assigned-tasks/${selectedTask.id}/attachments`,
             { method: "POST", body: formData }
           );
-          if (!res.ok) break;
+          if (!res.ok) {
+            showToast("error", `Couldn't upload ${file.name}`);
+            break;
+          }
+          if (file === files[files.length - 1]) showToast("success", files.length === 1 ? "Attachment added" : `${files.length} attachments added`);
         }
         await fetchAttachments(selectedTask.id);
       } catch {
@@ -752,7 +758,7 @@ export default function TaskAssignmentsAdminTab({
         if (attachmentInputRef.current) attachmentInputRef.current.value = "";
       }
     },
-    [selectedTask, fetchAttachments]
+    [selectedTask, fetchAttachments, showToast]
   );
 
   const handlePendingFileSelect = useCallback((e: React.ChangeEvent<HTMLInputElement>) => {
@@ -773,16 +779,18 @@ export default function TaskAssignmentsAdminTab({
       if (!selectedTask) return;
       if (!confirm("Delete this attachment? This cannot be undone.")) return;
       try {
-        await fetch(
+        const res = await fetch(
           `/api/assigned-tasks/${selectedTask.id}/attachments?attachmentId=${attachmentId}`,
           { method: "DELETE" }
         );
+        if (res.ok) showToast("success", "Attachment deleted");
+        else showToast("error", "Couldn't delete that attachment. Please try again.");
         await fetchAttachments(selectedTask.id);
       } catch {
         // silently fail
       }
     },
-    [selectedTask, fetchAttachments]
+    [selectedTask, fetchAttachments, showToast]
   );
 
   // ─── Panel helpers ────────────────────────────────────────────────────────────
@@ -944,29 +952,33 @@ export default function TaskAssignmentsAdminTab({
       if (!confirm("Delete this task? This cannot be undone.")) return;
       setDeleting((d) => ({ ...d, [id]: true }));
       try {
-        await fetch(`/api/assigned-tasks/${id}`, { method: "DELETE" });
+        const res = await fetch(`/api/assigned-tasks/${id}`, { method: "DELETE" });
+        if (res.ok) showToast("success", "Task deleted");
+        else showToast("error", "Couldn't delete that task. Please try again.");
         if (selectedTask?.id === id) closePanel();
         await fetchTasks();
       } finally {
         setDeleting((d) => ({ ...d, [id]: false }));
       }
     },
-    [fetchTasks, selectedTask]
+    [fetchTasks, selectedTask, showToast]
   );
 
   const handleArchive = useCallback(async (taskId: number) => {
     setDeleting(d => ({ ...d, [taskId]: true }));
     try {
-      await fetch(`/api/assigned-tasks/${taskId}`, {
+      const res = await fetch(`/api/assigned-tasks/${taskId}`, {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ archived_at: new Date().toISOString() }),
       });
+      if (res.ok) showToast("success", "Task archived");
+      else showToast("error", "Couldn't archive that task. Please try again.");
       fetchTasks();
     } finally {
       setDeleting(d => { const n = { ...d }; delete n[taskId]; return n; });
     }
-  }, [fetchTasks]);
+  }, [fetchTasks, showToast]);
 
   const handleTrash = useCallback(async (task: AssignedTaskWithAssignees) => {
     let scope: RecurringScope | null = null;
@@ -978,44 +990,50 @@ export default function TaskAssignmentsAdminTab({
     const taskId = task.id;
     setDeleting(d => ({ ...d, [taskId]: true }));
     try {
-      await fetch(`/api/assigned-tasks/${taskId}`, {
+      const res = await fetch(`/api/assigned-tasks/${taskId}`, {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ deleted_at: new Date().toISOString(), ...(scope ? { scope } : {}) }),
       });
+      if (res.ok) showToast("success", "Task moved to Trash");
+      else showToast("error", "Couldn't move that task to Trash. Please try again.");
       fetchTasks();
     } finally {
       setDeleting(d => { const n = { ...d }; delete n[taskId]; return n; });
     }
-  }, [fetchTasks, askScope]);
+  }, [fetchTasks, askScope, showToast]);
 
   const handleRestore = useCallback(async (taskId: number) => {
     setDeleting(d => ({ ...d, [taskId]: true }));
     try {
-      await fetch(`/api/assigned-tasks/${taskId}`, {
+      const res = await fetch(`/api/assigned-tasks/${taskId}`, {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ archived_at: null, deleted_at: null }),
       });
+      if (res.ok) showToast("success", "Task restored");
+      else showToast("error", "Couldn't restore that task. Please try again.");
       fetchTasks();
     } finally {
       setDeleting(d => { const n = { ...d }; delete n[taskId]; return n; });
     }
-  }, [fetchTasks]);
+  }, [fetchTasks, showToast]);
 
   const handlePermanentDelete = useCallback(async (taskId: number) => {
     if (!confirm("Permanently delete this task? This cannot be undone.")) return;
     setDeleting(d => ({ ...d, [taskId]: true }));
     try {
-      await fetch(`/api/assigned-tasks/${taskId}`, { method: "DELETE" });
+      const res = await fetch(`/api/assigned-tasks/${taskId}`, { method: "DELETE" });
+      if (res.ok) showToast("success", "Task permanently deleted");
+      else showToast("error", "Couldn't delete that task. Please try again.");
       fetchTasks();
     } finally {
       setDeleting(d => { const n = { ...d }; delete n[taskId]; return n; });
     }
-  }, [fetchTasks]);
+  }, [fetchTasks, showToast]);
 
   const handleBulkArchive = useCallback(async () => {
-    await Promise.all(
+    const results = await Promise.all(
       selectedTaskIds.map(id =>
         fetch(`/api/assigned-tasks/${id}`, {
           method: "PATCH",
@@ -1024,12 +1042,15 @@ export default function TaskAssignmentsAdminTab({
         })
       )
     );
+    const archivedOk = results.filter((r) => r.ok).length;
+    if (archivedOk > 0) showToast("success", `${archivedOk} ${archivedOk === 1 ? "task" : "tasks"} archived`);
+    if (archivedOk < results.length) showToast("error", `${results.length - archivedOk} ${results.length - archivedOk === 1 ? "task" : "tasks"} couldn't be archived`);
     setSelectedTaskIds([]);
     fetchTasks();
-  }, [selectedTaskIds, fetchTasks]);
+  }, [selectedTaskIds, fetchTasks, showToast]);
 
   const handleBulkTrash = useCallback(async () => {
-    await Promise.all(
+    const results = await Promise.all(
       selectedTaskIds.map(id =>
         fetch(`/api/assigned-tasks/${id}`, {
           method: "PATCH",
@@ -1038,17 +1059,23 @@ export default function TaskAssignmentsAdminTab({
         })
       )
     );
+    const trashedOk = results.filter((r) => r.ok).length;
+    if (trashedOk > 0) showToast("success", `${trashedOk} ${trashedOk === 1 ? "task" : "tasks"} moved to Trash`);
+    if (trashedOk < results.length) showToast("error", `${results.length - trashedOk} ${results.length - trashedOk === 1 ? "task" : "tasks"} couldn't be moved to Trash`);
     setSelectedTaskIds([]);
     fetchTasks();
-  }, [selectedTaskIds, fetchTasks]);
+  }, [selectedTaskIds, fetchTasks, showToast]);
 
   const handleEmptyTrash = useCallback(async () => {
     if (!confirm(`Permanently delete all ${tasks.length} trashed tasks? This cannot be undone.`)) return;
-    await Promise.all(
+    const results = await Promise.all(
       tasks.map(t => fetch(`/api/assigned-tasks/${t.id}`, { method: "DELETE" }))
     );
+    const deletedOk = results.filter((r) => r.ok).length;
+    if (deletedOk > 0) showToast("success", `${deletedOk} ${deletedOk === 1 ? "task" : "tasks"} permanently deleted`);
+    if (deletedOk < results.length) showToast("error", `${results.length - deletedOk} ${results.length - deletedOk === 1 ? "task" : "tasks"} couldn't be deleted`);
     fetchTasks();
-  }, [tasks, fetchTasks]);
+  }, [tasks, fetchTasks, showToast]);
 
   // ─── Status change ───────────────────────────────────────────────────────────
 
@@ -1082,18 +1109,20 @@ export default function TaskAssignmentsAdminTab({
       }
       setStatusSaving(true);
       try {
-        await fetch(`/api/assigned-tasks/${taskId}`, {
+        const res = await fetch(`/api/assigned-tasks/${taskId}`, {
           method: "PATCH",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ va_id: vaId, status: newStatus }),
         });
+        if (res.ok) showToast("success", "Status updated");
+        else showToast("error", "Couldn't update the status. Please try again.");
         await fetchTasks();
       } finally {
         setStatusSaving(false);
         setStatusEdit(null);
       }
     },
-    [fetchTasks]
+    [fetchTasks, showToast]
   );
 
   const handleTaskLevelStatusChange = useCallback(
@@ -1106,36 +1135,40 @@ export default function TaskAssignmentsAdminTab({
       }
       setStatusSaving(true);
       try {
-        await fetch(`/api/assigned-tasks/${taskId}`, {
+        const res = await fetch(`/api/assigned-tasks/${taskId}`, {
           method: "PATCH",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ status: newStatus }),
         });
+        if (res.ok) showToast("success", "Status updated");
+        else showToast("error", "Couldn't update the status. Please try again.");
         await fetchTasks();
       } finally {
         setStatusSaving(false);
         setTaskStatusEdit(null);
       }
     },
-    [fetchTasks]
+    [fetchTasks, showToast]
   );
 
   const handleAssignedToChange = useCallback(
     async (taskId: number, selectedIds: string[]) => {
       setInlineSaving(true);
       try {
-        await fetch(`/api/assigned-tasks/${taskId}`, {
+        const res = await fetch(`/api/assigned-tasks/${taskId}`, {
           method: "PUT",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ va_ids: selectedIds }),
         });
+        if (res.ok) showToast("success", "Assignees updated");
+        else showToast("error", "Couldn't update the assignees. Please try again.");
         await fetchTasks();
       } finally {
         setInlineSaving(false);
         setAssignedToEdit(null);
       }
     },
-    [fetchTasks]
+    [fetchTasks, showToast]
   );
 
   // ─── Inline edit ─────────────────────────────────────────────────────────────
@@ -1183,17 +1216,19 @@ export default function TaskAssignmentsAdminTab({
     };
 
     try {
-      await fetch(`/api/assigned-tasks/${task.id}`, {
+      const res = await fetch(`/api/assigned-tasks/${task.id}`, {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(payload),
       });
+      if (res.ok) showToast("success", "Task updated");
+      else showToast("error", "Couldn't update that task. Please try again.");
       await fetchTasks();
     } finally {
       setInlineSaving(false);
       setInlineEdit(null);
     }
-  }, [inlineEdit, inlineSaving, tasks, fetchTasks]);
+  }, [inlineEdit, inlineSaving, tasks, fetchTasks, showToast]);
 
   const cancelInlineEdit = () => setInlineEdit(null);
 

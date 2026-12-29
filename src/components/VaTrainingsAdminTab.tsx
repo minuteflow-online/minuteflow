@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState, useCallback } from "react";
+import { useToast } from "@/contexts/ToastProvider";
 
 interface VaTraining {
   id: number;
@@ -14,6 +15,7 @@ interface VaTraining {
 }
 
 export default function VaTrainingsAdminTab() {
+  const { showToast } = useToast();
   const [trainings, setTrainings] = useState<VaTraining[]>([]);
   const [loading, setLoading] = useState(true);
   const [showForm, setShowForm] = useState(false);
@@ -80,19 +82,23 @@ export default function VaTrainingsAdminTab() {
   const handleDelete = useCallback(async (id: number) => {
     if (!confirm("Delete this training?")) return;
     setDeleting((d) => ({ ...d, [id]: true }));
-    await fetch(`/api/va-trainings?id=${id}`, { method: "DELETE" });
+    const res = await fetch(`/api/va-trainings?id=${id}`, { method: "DELETE" });
+    if (res.ok) showToast("success", "Training deleted");
+    else showToast("error", "Couldn't delete that training. Please try again.");
     await fetchTrainings();
     setDeleting((d) => ({ ...d, [id]: false }));
-  }, [fetchTrainings]);
+  }, [fetchTrainings, showToast]);
 
   const handleToggleActive = useCallback(async (t: VaTraining) => {
-    await fetch(`/api/va-trainings?id=${t.id}`, {
+    const res = await fetch(`/api/va-trainings?id=${t.id}`, {
       method: "PATCH",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ is_active: !t.is_active }),
     });
+    if (res.ok) showToast("success", t.is_active ? "Training hidden" : "Training shown");
+    else showToast("error", "Couldn't change that training. Please try again.");
     fetchTrainings();
-  }, [fetchTrainings]);
+  }, [fetchTrainings, showToast]);
 
   return (
     <div className="max-w-4xl space-y-6">

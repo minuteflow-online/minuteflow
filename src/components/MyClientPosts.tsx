@@ -3,6 +3,7 @@
 import { useEffect, useState, type ReactNode } from "react";
 import { useSearchParams } from "next/navigation";
 import { ORG_BROADCAST_STYLES, type OrgBroadcastCategory } from "@/lib/orgBroadcasts";
+import { useToast } from "@/contexts/ToastProvider";
 
 // One place at a time in the VA Portal (Neil, 2026-12-15): while a VA works for a
 // client, a tab shows that client's posts (or SOPs) and nothing from the agency.
@@ -29,6 +30,7 @@ export default function MyClientPosts(
   )
 ) {
   const { kind } = props;
+  const { showToast } = useToast();
   const [allBroadcasts, setBroadcasts] = useState<Broadcast[]>([]);
   const [resources, setResources] = useState<Resource[]>([]);
   // null until we know where they're working, so agency posts never flash up first
@@ -66,7 +68,12 @@ export default function MyClientPosts(
       body: JSON.stringify({ broadcastId: id }),
     });
     setAcking(null);
-    if (res.ok) setBroadcasts((prev) => prev.map((b) => (b.id === id ? { ...b, acknowledged: true } : b)));
+    if (res.ok) {
+      setBroadcasts((prev) => prev.map((b) => (b.id === id ? { ...b, acknowledged: true } : b)));
+      showToast("success", "Marked as read");
+    } else {
+      showToast("error", "Couldn't save that. Please try again.");
+    }
   };
 
   const broadcasts =

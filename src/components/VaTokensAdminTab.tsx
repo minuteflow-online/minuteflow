@@ -3,6 +3,7 @@
 import { useEffect, useState, useCallback } from "react";
 import { createClient } from "@/lib/supabase/client";
 import { useUrlTab } from "@/hooks/useUrlTab";
+import { useToast } from "@/contexts/ToastProvider";
 
 interface Profile {
   id: string;
@@ -33,6 +34,7 @@ function fmtDate(iso: string) {
 }
 
 export default function VaTokensAdminTab() {
+  const { showToast } = useToast();
   const supabase = createClient();
   const [vas, setVas] = useState<Profile[]>([]);
   const [tokens, setTokens] = useState<VaToken[]>([]);
@@ -102,10 +104,12 @@ export default function VaTokensAdminTab() {
   const handleDeleteToken = useCallback(async (id: number) => {
     if (!confirm("Remove this token award?")) return;
     setDeletingToken((d) => ({ ...d, [id]: true }));
-    await fetch(`/api/va-tokens?id=${id}`, { method: "DELETE" });
+    const res = await fetch(`/api/va-tokens?id=${id}`, { method: "DELETE" });
+    if (res.ok) showToast("success", "Token award removed");
+    else showToast("error", "Couldn't remove that token award. Please try again.");
     await fetchAll();
     setDeletingToken((d) => ({ ...d, [id]: false }));
-  }, [fetchAll]);
+  }, [fetchAll, showToast]);
 
   const handleSaveRating = useCallback(async () => {
     if (!ratingVa || !ratingScore) return;
@@ -130,10 +134,12 @@ export default function VaTokensAdminTab() {
   const handleDeleteRating = useCallback(async (id: number) => {
     if (!confirm("Delete this rating?")) return;
     setDeletingRating((d) => ({ ...d, [id]: true }));
-    await fetch(`/api/va-ratings?id=${id}`, { method: "DELETE" });
+    const res = await fetch(`/api/va-ratings?id=${id}`, { method: "DELETE" });
+    if (res.ok) showToast("success", "Rating deleted");
+    else showToast("error", "Couldn't delete that rating. Please try again.");
     await fetchAll();
     setDeletingRating((d) => ({ ...d, [id]: false }));
-  }, [fetchAll]);
+  }, [fetchAll, showToast]);
 
   const filteredTokens = filterVa === "all" ? tokens : tokens.filter((t) => t.user_id === filterVa);
   const filteredRatings = filterVa === "all" ? ratings : ratings.filter((r) => r.va_id === filterVa);

@@ -24,6 +24,7 @@ import ScreenshotLightbox from "@/components/ScreenshotLightbox";
 import BugReportTagEditor from "@/components/BugReportTagEditor";
 import { useOrgTimezone } from "@/hooks/useOrgTimezone";
 import { PhoneDrawerBackdrop, PhoneMenuButton, phoneDrawerClass } from "@/components/PhoneSideMenu";
+import { useToast } from "@/contexts/ToastProvider";
 
 // ─── Types ───────────────────────────────────────────────────
 
@@ -361,6 +362,7 @@ function RequestsTab({
   currentUserId: string;
   isAdmin: boolean;
 }) {
+  const { showToast } = useToast();
   const supabase = createClient();
 
   // ── Form state ──
@@ -504,7 +506,7 @@ function RequestsTab({
       const key = `${req.id}-${status}`;
       setProcessing((p) => ({ ...p, [key]: true }));
 
-      await supabase
+      const { error } = await supabase
         .from("va_requests")
         .update({
           status,
@@ -513,11 +515,13 @@ function RequestsTab({
           reviewed_at: new Date().toISOString(),
         })
         .eq("id", req.id);
+      if (error) showToast("error", "Couldn't save that. Please try again.");
+      else showToast("success", status === "approved" ? "Request approved" : status === "denied" ? "Request declined" : "Marked as noted");
 
       await fetchRequests();
       setProcessing((p) => ({ ...p, [key]: false }));
     },
-    [supabase, currentUserId, adminNotes, fetchRequests]
+    [supabase, currentUserId, adminNotes, fetchRequests, showToast]
   );
 
   // Reviewers see everyone's requests, so they get a submitter filter; a VA only
@@ -1019,6 +1023,7 @@ const FEEDBACK_STATUS_STYLES: Record<string, { bg: string; text: string; label: 
 // ─── Feedback Tab ─────────────────────────────────────────────
 
 function FeedbackTab({ currentUserId, isAdmin }: { currentUserId: string; isAdmin: boolean }) {
+  const { showToast } = useToast();
   const [feedback, setFeedback] = useState<VaFeedback[]>([]);
   const [loading, setLoading] = useState(true);
   const [showForm, setShowForm] = useState(false);
@@ -1072,14 +1077,16 @@ function FeedbackTab({ currentUserId, isAdmin }: { currentUserId: string; isAdmi
   const handleReview = useCallback(async (id: number, status: string) => {
     const key = `${id}-${status}`;
     setProcessing((p) => ({ ...p, [key]: true }));
-    await fetch(`/api/va-feedback?id=${id}`, {
+    const res = await fetch(`/api/va-feedback?id=${id}`, {
       method: "PATCH",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ status, admin_notes: adminNotes[id] || null }),
     });
+    if (res.ok) showToast("success", status === "actioned" ? "Marked as actioned" : "Marked as reviewed");
+    else showToast("error", "Couldn't save that. Please try again.");
     await fetchFeedback();
     setProcessing((p) => ({ ...p, [key]: false }));
-  }, [adminNotes, fetchFeedback]);
+  }, [adminNotes, fetchFeedback, showToast]);
 
   const newFeedback = feedback.filter((f) => f.status === "new");
   const pastFeedback = feedback.filter((f) => f.status !== "new");
@@ -2338,6 +2345,7 @@ function BugReportTab({
   isAdmin: boolean;
   orgTimezone: string;
 }) {
+  const { showToast } = useToast();
   const [reports, setReports] = useState<BugReport[]>([]);
   const [loading, setLoading] = useState(true);
   const [showForm, setShowForm] = useState(false);
@@ -2394,12 +2402,13 @@ function BugReportTab({
         )
       );
       setEditingId(null);
+      showToast("success", "Report updated");
     } catch (err) {
       setStatusError(err instanceof Error ? err.message : "Could not save changes");
     } finally {
       setSavingEdit(false);
     }
-  }, [editTitle, editDescription]);
+  }, [editTitle, editDescription, showToast]);
 
   const handleArchive = useCallback(async (id: number, archived: boolean) => {
     setStatusUpdating((s) => ({ ...s, [id]: true }));
@@ -2420,7 +2429,8 @@ function BugReportTab({
         r.id === id ? { ...r, archived_at: archived ? new Date().toISOString() : null } : r
       )
     );
-  }, []);
+    showToast("success", archived ? "Report archived" : "Report restored");
+  }, [showToast]);
 
   const handleStatusChange = useCallback(async (id: number, status: string, reason?: string) => {
     setStatusUpdating((s) => ({ ...s, [id]: true }));
@@ -2434,9 +2444,11 @@ function BugReportTab({
     if (!res.ok) {
       const e = await res.json().catch(() => ({}));
       setStatusError(e.error || "Could not update status");
+    } else {
+      showToast("success", "Status updated");
     }
     fetchReports();
-  }, [fetchReports]);
+  }, [fetchReports, showToast]);
 
   // Type first, so the status counts describe the list you're actually looking
   // at rather than the whole table.

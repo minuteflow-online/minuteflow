@@ -12,6 +12,7 @@ import { loadPaymentAccounts, savePaymentAccounts } from "@/lib/paymentAccounts"
 import { hasFinancialAccess } from "@/lib/financialAccess";
 import { loadPrivateInfo, savePrivateInfo } from "@/lib/profilePrivateInfo";
 import { loadPayRate } from "@/lib/profilePayRate";
+import { useToast } from "@/contexts/ToastProvider";
 
 // ── Types ──────────────────────────────────────────────────────────────────
 
@@ -217,6 +218,7 @@ function BasicInfoSection({
   isAdmin: boolean;
   onRefresh: () => void;
 }) {
+  const { showToast } = useToast();
   const supabase = createClient();
   const [editing, setEditing] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -238,7 +240,7 @@ function BasicInfoSection({
 
   const handleSave = async () => {
     setSaving(true);
-    await supabase
+    const { error } = await supabase
       .from("profiles")
       .update({
         full_name: form.full_name.trim(),
@@ -247,6 +249,8 @@ function BasicInfoSection({
         position: form.position.trim() || null,
       })
       .eq("id", userId);
+    if (error) showToast("error", "Couldn't save: " + error.message);
+    else showToast("success", "Profile updated");
     setSaving(false);
     setEditing(false);
     onRefresh();
@@ -331,6 +335,7 @@ function PersonalInfoSection({
   isAdmin: boolean;
   onRefresh: () => void;
 }) {
+  const { showToast } = useToast();
   const supabase = createClient();
   const [editing, setEditing] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -358,7 +363,7 @@ function PersonalInfoSection({
     setSaving(true);
     // Contact details go to the private profile_private_info table; only
     // date_started stays on profiles.
-    await Promise.all([
+    const [privateResult, profileResult] = await Promise.all([
       savePrivateInfo(supabase, userId, {
         phone: form.phone || null,
         address: form.address || null,
@@ -368,6 +373,8 @@ function PersonalInfoSection({
       }),
       supabase.from("profiles").update({ date_started: form.date_started || null }).eq("id", userId),
     ]);
+    if (privateResult.error || profileResult.error) showToast("error", "Couldn't save: " + (privateResult.error || profileResult.error?.message));
+    else showToast("success", "Personal info updated");
     setSaving(false);
     setEditing(false);
     onRefresh();
@@ -1041,6 +1048,7 @@ function MilestonesSection({
   isAdmin: boolean;
   onRefresh: () => void;
 }) {
+  const { showToast } = useToast();
   const supabase = createClient();
   const [showForm, setShowForm] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
@@ -1061,28 +1069,33 @@ function MilestonesSection({
 
   const handleDelete = async (id: string) => {
     if (!confirm("Delete this milestone?")) return;
-    await supabase.from("profile_milestones").delete().eq("id", id);
+    const { error } = await supabase.from("profile_milestones").delete().eq("id", id);
+    if (error) showToast("error", "Couldn't delete that milestone: " + error.message);
+    else showToast("success", "Milestone deleted");
     onRefresh();
   };
 
   const handleSave = async () => {
     if (!form.title.trim()) return;
     setSaving(true);
+    let error: { message: string } | null = null;
     if (editingId) {
-      await supabase.from("profile_milestones").update({
+      ({ error } = await supabase.from("profile_milestones").update({
         title: form.title.trim(),
         milestone_date: form.milestone_date || null,
         note: form.note.trim() || null,
         updated_at: new Date().toISOString(),
-      }).eq("id", editingId);
+      }).eq("id", editingId));
     } else {
-      await supabase.from("profile_milestones").insert({
+      ({ error } = await supabase.from("profile_milestones").insert({
         user_id: userId,
         title: form.title.trim(),
         milestone_date: form.milestone_date || null,
         note: form.note.trim() || null,
-      });
+      }));
     }
+    if (error) showToast("error", "Couldn't save the milestone: " + error.message);
+    else showToast("success", editingId ? "Milestone updated" : "Milestone added");
     setSaving(false);
     resetForm();
     onRefresh();
@@ -1228,6 +1241,7 @@ function NotesSection({
   currentUser: { id: string; name: string } | null;
   onRefresh: () => void;
 }) {
+  const { showToast } = useToast();
   const supabase = createClient();
   const [expandedGroups, setExpandedGroups] = useState<Set<string>>(new Set(["everyone"]));
   const [addingTo, setAddingTo] = useState<string | null>(null);
@@ -1246,13 +1260,15 @@ function NotesSection({
   const handleAdd = async (visibility: string) => {
     if (!noteContent.trim() || !currentUser) return;
     setSaving(true);
-    await supabase.from("profile_notes").insert({
+    const { error } = await supabase.from("profile_notes").insert({
       user_id: userId,
       author_id: currentUser.id,
       author_name: currentUser.name,
       content: noteContent.trim(),
       visibility,
     });
+    if (error) showToast("error", "Couldn't add the note: " + error.message);
+    else showToast("success", "Note added");
     setNoteContent("");
     setAddingTo(null);
     setSaving(false);
@@ -1261,7 +1277,9 @@ function NotesSection({
 
   const handleDelete = async (id: string) => {
     if (!confirm("Delete this note?")) return;
-    await supabase.from("profile_notes").delete().eq("id", id);
+    const { error } = await supabase.from("profile_notes").delete().eq("id", id);
+    if (error) showToast("error", "Couldn't delete that note: " + error.message);
+    else showToast("success", "Note deleted");
     onRefresh();
   };
 
@@ -1373,6 +1391,7 @@ function LinksSection({
   isAdmin: boolean;
   onRefresh: () => void;
 }) {
+  const { showToast } = useToast();
   const supabase = createClient();
   const [showForm, setShowForm] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -1382,12 +1401,14 @@ function LinksSection({
     if (!form.label.trim() || !form.url.trim()) return;
     setSaving(true);
     const url = form.url.startsWith("http") ? form.url.trim() : `https://${form.url.trim()}`;
-    await supabase.from("profile_links").insert({
+    const { error } = await supabase.from("profile_links").insert({
       user_id: userId,
       label: form.label.trim(),
       url,
       sort_order: links.length,
     });
+    if (error) showToast("error", "Couldn't add the link: " + error.message);
+    else showToast("success", "Link added");
     setForm({ label: "", url: "" });
     setShowForm(false);
     setSaving(false);
@@ -1395,7 +1416,9 @@ function LinksSection({
   };
 
   const handleDelete = async (id: string) => {
-    await supabase.from("profile_links").delete().eq("id", id);
+    const { error } = await supabase.from("profile_links").delete().eq("id", id);
+    if (error) showToast("error", "Couldn't delete that link: " + error.message);
+    else showToast("success", "Link deleted");
     onRefresh();
   };
 
@@ -1498,6 +1521,7 @@ function FilesSection({
   isAdmin: boolean;
   onRefresh: () => void;
 }) {
+  const { showToast } = useToast();
   const supabase = createClient();
   const [uploadingResume, setUploadingResume] = useState(false);
   const [uploadingGeneral, setUploadingGeneral] = useState(false);
@@ -1523,6 +1547,7 @@ function FilesSection({
         const err = await res.json().catch(() => ({})) as { error?: string };
         throw new Error(err?.error || "Upload failed");
       }
+      showToast("success", "File uploaded");
       onRefresh();
     } catch (e) {
       setUploadError(e instanceof Error ? e.message : "Upload failed");
@@ -1534,7 +1559,9 @@ function FilesSection({
 
   const handleDelete = async (id: string) => {
     if (!confirm("Delete this file?")) return;
-    await supabase.from("profile_files").delete().eq("id", id);
+    const { error } = await supabase.from("profile_files").delete().eq("id", id);
+    if (error) showToast("error", "Couldn't delete that file: " + error.message);
+    else showToast("success", "File deleted");
     onRefresh();
   };
 

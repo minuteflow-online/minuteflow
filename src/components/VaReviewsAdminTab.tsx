@@ -2,6 +2,7 @@
 
 import { useEffect, useState, useCallback } from "react";
 import { createClient } from "@/lib/supabase/client";
+import { useToast } from "@/contexts/ToastProvider";
 
 interface Profile {
   id: string;
@@ -28,6 +29,7 @@ function fmtDate(iso: string) {
 }
 
 export default function VaReviewsAdminTab() {
+  const { showToast } = useToast();
   const supabase = createClient();
   const [reviews, setReviews] = useState<VaReview[]>([]);
   const [vas, setVas] = useState<Profile[]>([]);
@@ -113,19 +115,23 @@ export default function VaReviewsAdminTab() {
   const handleDelete = useCallback(async (id: number) => {
     if (!confirm("Delete this review?")) return;
     setDeleting((d) => ({ ...d, [id]: true }));
-    await fetch(`/api/va-reviews?id=${id}`, { method: "DELETE" });
+    const res = await fetch(`/api/va-reviews?id=${id}`, { method: "DELETE" });
+    if (res.ok) showToast("success", "Review deleted");
+    else showToast("error", "Couldn't delete that review. Please try again.");
     await fetchAll();
     setDeleting((d) => ({ ...d, [id]: false }));
-  }, [fetchAll]);
+  }, [fetchAll, showToast]);
 
   const handleToggleVisible = useCallback(async (r: VaReview) => {
-    await fetch(`/api/va-reviews?id=${r.id}`, {
+    const res = await fetch(`/api/va-reviews?id=${r.id}`, {
       method: "PATCH",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ is_visible_to_va: !r.is_visible_to_va }),
     });
+    if (res.ok) showToast("success", r.is_visible_to_va ? "Review hidden from VA" : "Review shown to VA");
+    else showToast("error", "Couldn't change that review. Please try again.");
     fetchAll();
-  }, [fetchAll]);
+  }, [fetchAll, showToast]);
 
   const filtered = filterVa === "all" ? reviews : reviews.filter((r) => r.user_id === filterVa);
   const STARS = [1, 2, 3, 4, 5];

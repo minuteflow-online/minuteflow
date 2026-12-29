@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import BugReportNotes, { type BugReportNotesHandle } from "@/components/BugReportNotes";
 import BugReportTagEditor from "@/components/BugReportTagEditor";
 import ScreenshotLightbox from "@/components/ScreenshotLightbox";
+import { useToast } from "@/contexts/ToastProvider";
 import {
   REPORT_URGENCY_LABEL,
   REPORT_URGENCY_ORDER,
@@ -75,6 +76,7 @@ export default function BugReportsAdminTab({
   orgTimezone: string;
   currentUserId?: string;
 }) {
+  const { showToast } = useToast();
   const [reports, setReports] = useState<BugReport[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -149,12 +151,13 @@ export default function BugReportsAdminTab({
             : r
         )
       );
+      showToast("success", "Status updated");
     } catch (err) {
       setError(err instanceof Error ? err.message : "Could not update status");
     } finally {
       setUpdating((u) => ({ ...u, [id]: false }));
     }
-  }, []);
+  }, [showToast]);
 
   // Saves whatever's sitting in that report's note composer, if anything, so
   // a screenshot attached "as proof" right before hitting Fixed doesn't get
@@ -183,12 +186,13 @@ export default function BugReportsAdminTab({
         throw new Error(e.error || "Could not update urgency");
       }
       setReports((rs) => rs.map((r) => (r.id === id ? { ...r, urgency } : r)));
+      showToast("success", "Urgency updated");
     } catch (err) {
       setError(err instanceof Error ? err.message : "Could not update urgency");
     } finally {
       setUpdating((u) => ({ ...u, [id]: false }));
     }
-  }, []);
+  }, [showToast]);
 
   const setArchived = useCallback(async (id: number, archived: boolean) => {
     setUpdating((u) => ({ ...u, [id]: true }));
@@ -208,12 +212,13 @@ export default function BugReportsAdminTab({
           r.id === id ? { ...r, archived_at: archived ? new Date().toISOString() : null } : r
         )
       );
+      showToast("success", archived ? "Report archived" : "Report restored");
     } catch (err) {
       setError(err instanceof Error ? err.message : "Could not archive");
     } finally {
       setUpdating((u) => ({ ...u, [id]: false }));
     }
-  }, []);
+  }, [showToast]);
 
   // Built from tags actually in use, not a fixed vocabulary — a topic nobody
   // has tagged is a filter nobody needs.

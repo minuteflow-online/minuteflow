@@ -2,6 +2,7 @@
 
 import { Fragment, useCallback, useEffect, useState } from "react";
 import ColumnHeader from "@/components/table/ColumnHeader";
+import { useToast } from "@/contexts/ToastProvider";
 
 type TeamMember = { id: string; full_name: string; username: string; role: string };
 
@@ -39,6 +40,7 @@ const STATUS_BADGE: Record<BudgetRequestRow["status"], string> = {
 };
 
 export default function BudgetRequestsAdminTab() {
+  const { showToast } = useToast();
   const [requests, setRequests] = useState<BudgetRequestRow[]>([]);
   const [members, setMembers] = useState<TeamMember[]>([]);
   const [loading, setLoading] = useState(true);
@@ -121,13 +123,14 @@ export default function BudgetRequestsAdminTab() {
       setGrantVaId("");
       setGrantAmount("");
       setGrantReason("");
+      showToast("success", "Budget granted");
       await load();
     } catch (e) {
       setError(e instanceof Error ? e.message : "Couldn't grant budget.");
     } finally {
       setGranting(false);
     }
-  }, [grantVaId, grantAmount, grantUnit, grantPeriod, grantReason, load]);
+  }, [grantVaId, grantAmount, grantUnit, grantPeriod, grantReason, load, showToast]);
 
   const act = useCallback(
     async (id: number, status: "approved" | "denied") => {
@@ -143,6 +146,7 @@ export default function BudgetRequestsAdminTab() {
           const data = await res.json().catch(() => ({}));
           throw new Error(data.error || `HTTP ${res.status}`);
         }
+        showToast("success", status === "approved" ? "Request approved" : "Request declined");
         await load();
       } catch (e) {
         setError(e instanceof Error ? e.message : "Couldn't update the request.");
@@ -150,7 +154,7 @@ export default function BudgetRequestsAdminTab() {
         setProcessing((p) => ({ ...p, [id]: false }));
       }
     },
-    [notes, load]
+    [notes, load, showToast]
   );
 
   const setArchived = useCallback(
@@ -163,6 +167,7 @@ export default function BudgetRequestsAdminTab() {
           body: JSON.stringify({ archived }),
         });
         if (!res.ok) throw new Error("Couldn't archive that request.");
+        showToast("success", archived ? "Request archived" : "Request restored");
         await load();
       } catch (e) {
         setError(e instanceof Error ? e.message : "Couldn't archive that request.");
@@ -170,7 +175,7 @@ export default function BudgetRequestsAdminTab() {
         setProcessing((p) => ({ ...p, [id]: false }));
       }
     },
-    [load]
+    [load, showToast]
   );
 
   const remove = useCallback(
@@ -184,6 +189,7 @@ This removes the record permanently. Budget already granted is not taken back.`)
       try {
         const res = await fetch(`/api/budget-requests/${r.id}`, { method: "DELETE" });
         if (!res.ok) throw new Error("Couldn't delete that request.");
+        showToast("success", "Request deleted");
         await load();
       } catch (e) {
         setError(e instanceof Error ? e.message : "Couldn't delete that request.");
@@ -191,7 +197,7 @@ This removes the record permanently. Budget already granted is not taken back.`)
         setProcessing((p) => ({ ...p, [r.id]: false }));
       }
     },
-    [load]
+    [load, showToast]
   );
 
   const pending = requests.filter((r) => r.status === "pending");
