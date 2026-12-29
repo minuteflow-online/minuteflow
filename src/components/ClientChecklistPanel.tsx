@@ -7,7 +7,9 @@ import type { ClientPersonalTask } from "@/types/database";
 // A client's own personal to-do list — "check on this VA", reminders, etc.
 // Fully separate from assigned_tasks (what they hand to a VA) and from
 // planned_tasks (a VA's own daily plan, which feeds performance metrics).
-export default function ClientChecklistPanel() {
+/** `initialUserId`: the signed-in client from the server page — skips a
+ *  client-side auth.getUser() that would hold up every other query. */
+export default function ClientChecklistPanel({ initialUserId }: { initialUserId?: string } = {}) {
   const supabase = createClient();
   const [userId, setUserId] = useState<string | null>(null);
   const [tasks, setTasks] = useState<ClientPersonalTask[]>([]);
@@ -26,7 +28,7 @@ export default function ClientChecklistPanel() {
 
   useEffect(() => {
     (async () => {
-      const { data: { user } } = await supabase.auth.getUser();
+      const user = initialUserId ? { id: initialUserId } : (await supabase.auth.getUser()).data.user;
       if (!user) {
         setLoading(false);
         return;

@@ -5,6 +5,7 @@ import AssignedTasksWidget from "@/components/AssignedTasksWidget";
 import BudgetWidget from "@/components/BudgetWidget";
 import { createClient } from "@/lib/supabase/client";
 import { fetchClientTeamContext } from "@/lib/clientTeamContext";
+import { sharedGet } from "@/lib/sharedGet";
 
 interface VaOption {
   id: string;
@@ -15,7 +16,10 @@ type Tab = "assigned" | "budget";
 
 const noop = () => {};
 
-export default function ClientAssignedTasksPanel() {
+/** `initialUserId`: the signed-in client, already known to the server page —
+ *  skips a client-side auth.getUser(), which holds the auth lock and makes
+ *  every other browser query on the page wait behind it. */
+export default function ClientAssignedTasksPanel({ initialUserId }: { initialUserId?: string } = {}) {
   const [vas, setVas] = useState<VaOption[]>([]);
   const [selectedVaId, setSelectedVaId] = useState<string | null>(null);
   const [viewerId, setViewerId] = useState<string | null>(null);
@@ -28,9 +32,10 @@ export default function ClientAssignedTasksPanel() {
       try {
         const supabase = createClient();
         const [rosterRes, tzResult, userResult] = await Promise.all([
-          fetch("/api/organization-invites"),
+          // Shared with the Board panel's identical request.
+          sharedGet("/api/organization-invites"),
           fetchClientTeamContext(),
-          supabase.auth.getUser(),
+          initialUserId ? Promise.resolve({ data: { user: { id: initialUserId } } }) : supabase.auth.getUser(),
         ]);
         setViewerId(userResult.data.user?.id ?? null);
         const rosterData = await rosterRes.json();
@@ -53,7 +58,7 @@ export default function ClientAssignedTasksPanel() {
       }
     }
     load();
-  }, []);
+  }, [initialUserId]);
 
   if (loading) {
     return (

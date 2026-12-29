@@ -88,10 +88,13 @@ export default function ClientTopNav({
   fullName,
   avatarUrl: initialAvatarUrl,
   roleLabel,
+  userId,
 }: {
   fullName: string;
   avatarUrl: string | null;
   roleLabel: string;
+  /** The signed-in client, from the server layout — handed to the bell. */
+  userId?: string;
 }) {
   const pathname = usePathname() ?? "";
   const [avatarUrl, setAvatarUrl] = useState<string | null>(initialAvatarUrl);
@@ -176,7 +179,7 @@ export default function ClientTopNav({
               )}
             </div>
 
-            <NotificationBell />
+            <NotificationBell initialUserId={userId} />
 
             <MobileNavMenu
               items={NAV_ITEMS.map((item) => ({ label: item.label, href: item.href, active: isNavActive(item, pathname) }))}
