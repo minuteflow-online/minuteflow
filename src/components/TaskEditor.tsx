@@ -1028,12 +1028,15 @@ const TaskEditor = forwardRef<TaskEditorHandle, TaskEditorProps>(function TaskEd
       setNewTodoText("");
       return;
     }
-    const created = await addTodo(editingTaskId, text);
+    const created = await addTodo(editingTaskId, text).catch(() => null);
     if (created) {
       setTodos((prev) => [...prev, created]);
       setNewTodoText("");
+      showToast("success", "To-do added");
+    } else {
+      showToast("error", "Couldn't add that to-do. Please try again.");
     }
-  }, [newTodoText, editingTaskId]);
+  }, [newTodoText, editingTaskId, showToast]);
 
   const handleUpdatePendingTodo = useCallback((index: number, text: string) => {
     setPendingTodoTexts((prev) => prev.map((t, i) => (i === index ? text : t)));
@@ -1046,22 +1049,28 @@ const TaskEditor = forwardRef<TaskEditorHandle, TaskEditorProps>(function TaskEd
   const handleUpdateTodo = useCallback(async (todoId: number, text: string) => {
     if (!editingTaskId) return;
     setTodoBusyId(todoId);
-    const updated = await updateTodo(editingTaskId, todoId, text);
+    const updated = await updateTodo(editingTaskId, todoId, text).catch(() => null);
     if (updated) {
       setTodos((prev) => prev.map((t) => (t.id === todoId ? updated : t)));
+      showToast("success", "To-do updated");
+    } else {
+      showToast("error", "Couldn't update that to-do. Please try again.");
     }
     setTodoBusyId(null);
-  }, [editingTaskId]);
+  }, [editingTaskId, showToast]);
 
   const handleDeleteTodo = useCallback(async (todoId: number) => {
     if (!editingTaskId) return;
     setTodoBusyId(todoId);
-    const ok = await deleteTodo(editingTaskId, todoId);
+    const ok = await deleteTodo(editingTaskId, todoId).catch(() => false);
     if (ok) {
       setTodos((prev) => prev.filter((t) => t.id !== todoId));
+      showToast("success", "To-do deleted");
+    } else {
+      showToast("error", "Couldn't delete that to-do. Please try again.");
     }
     setTodoBusyId(null);
-  }, [editingTaskId]);
+  }, [editingTaskId, showToast]);
 
   const objectiveOptionsForAccount = useMemo(
     () => formProjects.filter((p) => p.account === account).sort((a, b) => a.sort_order - b.sort_order),

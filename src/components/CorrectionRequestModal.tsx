@@ -4,6 +4,7 @@ import { useState, useEffect, useCallback } from "react";
 import { createClient } from "@/lib/supabase/client";
 import { REQUIRED_CORRECTION_FIELDS } from "@/lib/applyCorrection";
 import type { TimeLog } from "@/types/database";
+import { useToast } from "@/contexts/ToastProvider";
 
 const CORRECTABLE_FIELDS = [
   { key: "task_name", label: "Task Name" },
@@ -57,6 +58,7 @@ export default function CorrectionRequestModal({
   const [fieldValues, setFieldValues] = useState<Record<string, string>>({});
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
+  const { showToast } = useToast();
 
   // ── Cascading data for smart dropdowns
   const [dbAccounts, setDbAccounts] = useState<string[]>([]);
@@ -242,6 +244,7 @@ export default function CorrectionRequestModal({
     }
 
     setSaving(false);
+    showToast("success", "Correction request sent");
     onSubmitted();
   };
 

@@ -13,6 +13,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import SubtaskBoardView from "@/components/SubtaskBoardView";
 import TaskDetailsView from "@/components/TaskDetailsView";
 import TaskEditor, { type TaskEditorHandle } from "@/components/TaskEditor";
+import { useToast } from "@/contexts/ToastProvider";
 import type { SubtaskRow } from "@/components/VAProjectsTab";
 import type { Profile, ProjectKind } from "@/types/database";
 import { addDaysToDateStr, getDateInTimezone } from "@/lib/taskSchedule";
@@ -213,6 +214,7 @@ export default function DashboardBoardView({ userId, isAdmin, teamMembers, orgTi
   const [vaFilterCollapsed, setVaFilterCollapsed] = useState(false);
   const [selectedVaIds, setSelectedVaIds] = useState<Set<string>>(new Set());
   const editTaskEditorRef = useRef<TaskEditorHandle | null>(null);
+  const { showToast } = useToast();
 
   const allSubtasks = [...buckets.objective, ...buckets.operation, ...buckets.adhoc];
   const viewingOtherVas = isAdmin && selectedVaIds.size > 0;
@@ -321,9 +323,10 @@ export default function DashboardBoardView({ userId, isAdmin, teamMembers, orgTi
       });
       if (!res.ok) throw new Error();
     } catch {
+      showToast("error", "Couldn't move that task. Please try again.");
       void fetchBoard();
     }
-  }, [fetchBoard]);
+  }, [fetchBoard, showToast]);
 
   const handleSaveEdit = async () => {
     if (!editingSubId) return;
@@ -341,6 +344,7 @@ export default function DashboardBoardView({ userId, isAdmin, teamMembers, orgTi
         throw new Error(d.error || `HTTP ${res.status}`);
       }
       setEditingSubId(null);
+      showToast("success", "Task updated");
       void fetchBoard();
     } catch (e) {
       setEditError(e instanceof Error ? e.message : "Failed to save.");

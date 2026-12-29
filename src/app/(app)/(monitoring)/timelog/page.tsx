@@ -27,6 +27,7 @@ import {
   screenshotCaptureTime,
 } from "@/lib/utils";
 import ClientBadge from "@/components/ClientBadge";
+import { useToast } from "@/contexts/ToastProvider";
 import { useWorkPlace } from "@/hooks/useWorkPlace";
 import { AGENCY_PLACE, filterToPlace, inPlace, peopleInPlace } from "@/lib/workPlace";
 
@@ -233,6 +234,7 @@ export default function TimeLogPage() {
 
   /* ── Modal state ────────────────────────────────────────── */
   const [editingLog, setEditingLog] = useState<TimeLog | null>(null);
+  const { showToast } = useToast();
   const [showCreateModal, setShowCreateModal] = useState(false);
   const [correctionLog, setCorrectionLog] = useState<TimeLog | null>(null);
   const [showCSVUpload, setShowCSVUpload] = useState(false);
@@ -938,11 +940,12 @@ export default function TimeLogPage() {
       .update({ deleted_at: new Date().toISOString() })
       .in("id", idsToDelete);
     if (error) {
-      alert("Move to trash failed: " + error.message);
+      showToast("error", "Move to trash failed: " + error.message);
       return;
     }
     setSelectedLogIds(new Set());
     setShowBulkDeleteConfirm(false);
+    showToast("success", `${idsToDelete.length} ${idsToDelete.length === 1 ? "entry" : "entries"} moved to Trash`);
     fetchLogs();
   };
 
@@ -964,7 +967,8 @@ export default function TimeLogPage() {
       .from("time_logs")
       .update({ deleted_at: null })
       .in("id", ids);
-    if (error) { alert("Restore failed: " + error.message); return; }
+    if (error) { showToast("error", "Restore failed: " + error.message); return; }
+    showToast("success", `${ids.length} ${ids.length === 1 ? "entry" : "entries"} restored`);
     setSelectedTrashIds(new Set());
     fetchTrash();
     fetchLogs();
@@ -977,7 +981,8 @@ export default function TimeLogPage() {
       .from("time_logs")
       .delete()
       .in("id", ids);
-    if (error) { alert("Permanent delete failed: " + error.message); return; }
+    if (error) { showToast("error", "Permanent delete failed: " + error.message); return; }
+    showToast("success", `${ids.length} ${ids.length === 1 ? "entry" : "entries"} permanently deleted`);
     setSelectedTrashIds(new Set());
     setShowPermDeleteConfirm(false);
     fetchTrash();
