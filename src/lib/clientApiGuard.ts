@@ -33,7 +33,7 @@ const CLIENT_API_ALLOWLIST: Rule[] = [
   // Objectives / Operations / Assets — every one of these checks the project
   // belongs to the client's own org (canAccessProject, or a client branch).
   { pattern: /^\/api\/projects$/ },
-  { pattern: /^\/api\/projects\/(assets-overview|files-overview|messages-overview|submitted-files|subtask-stats|subtasks-list)$/, methods: ["GET"] },
+  { pattern: /^\/api\/projects\/(assets-overview|files-overview|messages-overview|notes|submitted-files|subtask-stats|subtasks-list)$/, methods: ["GET"] },
   { pattern: /^\/api\/project-messages$/ },
   { pattern: /^\/api\/project-messages\/[^/]+\/comments$/ },
   { pattern: /^\/api\/project-files$/ },
