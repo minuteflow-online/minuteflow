@@ -30,6 +30,7 @@ import ClientBadge from "@/components/ClientBadge";
 import { useToast } from "@/contexts/ToastProvider";
 import { useWorkPlace } from "@/hooks/useWorkPlace";
 import { AGENCY_PLACE, filterToPlace, inPlace, peopleInPlace } from "@/lib/workPlace";
+import { timeLogPlaceScope } from "@/lib/timeLogPlace";
 
 /* ── Types ────────────────────────────────────────────────── */
 
@@ -288,15 +289,25 @@ export default function TimeLogPage() {
   );
   // Your OWN logs are the exception: they all show here together — agency and
   // every client team — so a VA's time stays in one place (Toni, 2026-12-21).
+  // Same for an admin at the agency looking at ONE person: their whole day,
+  // client teams included (2026-12-30 — Toni saw a 6h 25m day as 4h 09m).
   // Client work carries a ClientBadge. A team view still follows the place.
-  const ownLogsOnly = !isAdminOrManager || (!!selectedVA && selectedVA === currentUserId);
-  const logsPlace = ownLogsOnly ? null : workPlace.place;
+  const { logsPlace, pickerAllowed, personView } = timeLogPlaceScope({
+    isAdminOrManager,
+    selectedVA,
+    currentUserId,
+    place: workPlace.place,
+  });
 
-  // Your own logs can be narrowed to one place you work for ("all" = every
-  // place, "agency", or a client team's id) — easier to check one client's
-  // time. A team view already follows "Working for", so it's ignored there.
+  // Those views can be narrowed to one place ("all" = every place, "agency",
+  // or a client team's id) — easier to check one client's time. A team view
+  // already follows "Working for", so it's ignored there.
   const [placeFilter, setPlaceFilter] = useState<string>("all");
-  const activePlaceFilter = ownLogsOnly ? placeFilter : "all";
+  const activePlaceFilter = pickerAllowed ? placeFilter : "all";
+  // A different person can have different places: start each one on "all".
+  useEffect(() => {
+    setPlaceFilter("all");
+  }, [selectedVA]);
   // Coordinator sees every VA's time entries (rides on isAdminOrManager above)
   // but is view-only here — no editing, creating, or CSV-uploading entries.
   const canEditTimeLogs = isAdminOrManager && role !== "coordinator";
@@ -628,13 +639,19 @@ export default function TimeLogPage() {
   // that you're no longer on (named after the log's account).
   const placeOptions = useMemo(() => {
     const byKey = new Map<string, string>();
-    for (const o of workPlace.options) byKey.set(o.id ?? "agency", o.name);
+    // Someone else's log: only the places they have time in (the agency name
+    // still comes from your own list). Your own: every place you work for.
+    for (const o of workPlace.options) {
+      if (personView && o.id !== null) continue;
+      if (personView && !logs.some((l) => !l.organization_id)) continue;
+      byKey.set(o.id ?? "agency", o.name);
+    }
     for (const l of logs) {
       if (l.organization_id && !byKey.has(l.organization_id)) byKey.set(l.organization_id, l.account || "Client");
       if (!l.organization_id && !byKey.has("agency")) byKey.set("agency", "Agency");
     }
     return Array.from(byKey, ([value, label]) => ({ value, label }));
-  }, [workPlace.options, logs]);
+  }, [workPlace.options, logs, personView]);
 
   const placeLogs = useMemo(() => {
     if (activePlaceFilter === "all") return logs;
@@ -1294,7 +1311,7 @@ export default function TimeLogPage() {
           />
         )}
 
-        {ownLogsOnly && placeOptions.length > 1 && (
+        {pickerAllowed && placeOptions.length > 1 && (
           <select
             aria-label="Show time for"
             value={placeFilter}
