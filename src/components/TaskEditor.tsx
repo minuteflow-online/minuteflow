@@ -1854,6 +1854,70 @@ const TaskEditor = forwardRef<TaskEditorHandle, TaskEditorProps>(function TaskEd
   // it raises the question the calendar apps all ask: this one, or all of them?
   // Asked only when it applies — a one-off saves straight through.
   const belongsToSeries = Boolean(initialTask?.recurring_template_id) && isEditing;
+
+  // Skip one occurrence of a recurring task, with a reason (CoVAP manual,
+  // Memo 03). Time-based only, and only before any work happened — the
+  // server checks the same rules and explains when it refuses.
+  const [skipInfo, setSkipInfo] = useState<{ at: string; reason: string | null; by: string | null } | null>(() =>
+    initialTask?.skipped_at
+      ? {
+          at: String(initialTask.skipped_at),
+          reason: (initialTask.skip_reason as string | null) ?? null,
+          by: (initialTask.skipped_by as string | null) ?? null,
+        }
+      : null
+  );
+  const [showSkipForm, setShowSkipForm] = useState(false);
+  const [skipReason, setSkipReason] = useState("");
+  const [skipBusy, setSkipBusy] = useState(false);
+  const initialStatusValue = String(initialTask?.status ?? "");
+  const canSkip =
+    belongsToSeries && mode === "time_based" && !templateMode && !readOnly && viewerRole !== "client" &&
+    !skipInfo && ["unassigned", "pending", "on_queue"].includes(initialStatusValue);
+  const canUndoSkip = Boolean(skipInfo) && !readOnly && (isAdminOrManager || skipInfo?.by === currentUserId);
+
+  const handleSkip = useCallback(async () => {
+    const reason = skipReason.trim();
+    if (!initialTask?.id || !reason) return;
+    setSkipBusy(true);
+    try {
+      const res = await fetch(`/api/assigned-tasks/${initialTask.id}/skip`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ reason }),
+      });
+      const d = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        showToast("error", d.error || "Couldn't skip this task.");
+        return;
+      }
+      setSkipInfo({ at: d.task?.skipped_at ?? new Date().toISOString(), reason, by: currentUserId });
+      setShowSkipForm(false);
+      showToast("success", "Task skipped");
+      onSaved({ ...(initialTask as Record<string, unknown>), ...(d.task ?? {}), id: initialTask.id });
+    } finally {
+      setSkipBusy(false);
+    }
+  }, [skipReason, initialTask, currentUserId, showToast, onSaved]);
+
+  const handleUndoSkip = useCallback(async () => {
+    if (!initialTask?.id) return;
+    setSkipBusy(true);
+    try {
+      const res = await fetch(`/api/assigned-tasks/${initialTask.id}/skip`, { method: "DELETE" });
+      const d = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        showToast("error", d.error || "Couldn't undo the skip.");
+        return;
+      }
+      setSkipInfo(null);
+      showToast("success", "Skip undone — the task is back to Pending");
+      onSaved({ ...(initialTask as Record<string, unknown>), ...(d.task ?? {}), id: initialTask.id });
+    } finally {
+      setSkipBusy(false);
+    }
+  }, [initialTask, showToast, onSaved]);
+
   const [scopeAsk, setScopeAsk] = useState<null | { resolve: (s: "this" | "future" | null) => void }>(null);
 
   const handleSubmit = useCallback(async () => {
@@ -2815,6 +2879,71 @@ const TaskEditor = forwardRef<TaskEditorHandle, TaskEditorProps>(function TaskEd
             >
               Open Recurring Templates →
             </a>
+            {skipInfo ? (
+              <div className="mt-2 rounded-lg border border-red-200 bg-red-50 px-3 py-2 space-y-1">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-[10px] font-semibold px-2 py-[2px] rounded-full bg-red-50 text-red-500 border border-red-200">
+                    Skipped
+                  </span>
+                  {canUndoSkip && (
+                    <button
+                      type="button"
+                      onClick={() => void handleUndoSkip()}
+                      disabled={skipBusy}
+                      className="px-3 py-1 rounded-lg text-[10px] font-semibold bg-stone/10 text-stone hover:bg-stone/20 transition-colors disabled:opacity-50"
+                    >
+                      {skipBusy ? "Undoing…" : "Undo skip"}
+                    </button>
+                  )}
+                </div>
+                <p className="text-[11px] text-espresso whitespace-pre-wrap">
+                  <span className="font-semibold">Reason:</span> {skipInfo.reason || "—"}
+                </p>
+                <p className="text-[10px] text-stone">Skipped {new Date(skipInfo.at).toLocaleString()}</p>
+              </div>
+            ) : canSkip ? (
+              showSkipForm ? (
+                <div className="mt-2 space-y-2">
+                  <label className="block text-[10px] font-semibold text-walnut">
+                    Why are you skipping this one? (required)
+                  </label>
+                  <textarea
+                    value={skipReason}
+                    onChange={(e) => setSkipReason(e.target.value)}
+                    maxLength={500}
+                    rows={2}
+                    placeholder="e.g. Schedule changed, combined with next week's occurrence"
+                    className="w-full rounded-lg border border-sand px-2 py-1.5 text-xs text-espresso outline-none bg-white resize-none"
+                  />
+                  <div className="flex items-center justify-end gap-2">
+                    <button
+                      type="button"
+                      onClick={() => { setShowSkipForm(false); setSkipReason(""); }}
+                      disabled={skipBusy}
+                      className="px-3 py-1 rounded-lg text-[10px] font-semibold bg-stone/10 text-stone hover:bg-stone/20 transition-colors"
+                    >
+                      Cancel
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => void handleSkip()}
+                      disabled={skipBusy || !skipReason.trim()}
+                      className="px-3 py-1 rounded-lg bg-terracotta text-white text-[11px] font-semibold hover:bg-terracotta/90 transition-colors disabled:opacity-50"
+                    >
+                      {skipBusy ? "Skipping…" : "Skip this one"}
+                    </button>
+                  </div>
+                </div>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => setShowSkipForm(true)}
+                  className="mt-1 block text-[11px] font-semibold text-terracotta hover:underline"
+                >
+                  Skip this occurrence…
+                </button>
+              )
+            ) : null}
           </div>
         )}
 

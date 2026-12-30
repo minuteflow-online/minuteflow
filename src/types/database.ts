@@ -794,6 +794,12 @@ export interface AssignedTask {
    *  and still be paid; paying it no longer overwrites status to "paid".
    *  Null means not yet paid. See lib/fixedPayTaskSync.ts. */
   paid_at?: string | null;
+  /** One occurrence of a recurring task skipped on purpose, with a reason
+   *  (CoVAP manual, Memo 03). Set together with status "cancelled" by
+   *  POST /api/assigned-tasks/[id]/skip; cleared again by its DELETE. */
+  skipped_at?: string | null;
+  skipped_by?: string | null;
+  skip_reason?: string | null;
   assigned_by_profile?: Pick<Profile, 'id' | 'full_name' | 'username'> | null;
   fixed_pay_tasks?: { rate: number } | null;
   recurring_task_templates?: RecurringTaskTemplate | null;

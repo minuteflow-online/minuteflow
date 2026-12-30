@@ -28,7 +28,7 @@ type AssignedTaskStatus =
 type RouteContext = { params: Promise<{ id: string }> };
 
 const TASK_SELECT =
-  "id, account, project, project_id, parent_task_id, pay_type, category, task_name, task_detail, task_notes, link, due_date, due_time, start_date, end_date, start_time, end_time, planned_minutes, assigned_by, created_by, created_at, updated_at, archived_at, deleted_at, status, revision_count, fixed_pay_task_id, instructions, instructions_locked, review_required, review_required_locked, recurring_template_id, spawned_template_id, projects(id, name), task_todos(id, text, sort_order), assigned_task_assignees(id, va_id, status)";
+  "id, account, project, project_id, parent_task_id, pay_type, category, task_name, task_detail, task_notes, link, due_date, due_time, start_date, end_date, start_time, end_time, planned_minutes, assigned_by, created_by, created_at, updated_at, archived_at, deleted_at, status, revision_count, fixed_pay_task_id, instructions, instructions_locked, review_required, review_required_locked, recurring_template_id, spawned_template_id, skipped_at, skipped_by, skip_reason, projects(id, name), task_todos(id, text, sort_order), assigned_task_assignees(id, va_id, status)";
 
 const REVIEW_LOCKED_ERROR =
   "Forbidden: Review Required is locked at Yes. Only Admin, Manager, CEO, or Founder can change it.";
@@ -609,7 +609,7 @@ export async function PATCH(request: Request, { params }: RouteContext) {
   // causes isTaskOwner to always be false even when the VA legitimately owns the task.
   const { data: taskContext, error: taskContextError } = await adminSupabase
     .from("assigned_tasks")
-    .select("assigned_by")
+    .select("assigned_by, skipped_at")
     .eq("id", id)
     .single();
 
@@ -618,6 +618,17 @@ export async function PATCH(request: Request, { params }: RouteContext) {
       return Response.json({ error: "Task not found" }, { status: 404 });
     }
     return Response.json({ error: taskContextError.message }, { status: 500 });
+  }
+
+  // A skipped recurring occurrence keeps status "cancelled" until the skip is
+  // undone (DELETE /api/assigned-tasks/[id]/skip). Without this, a status box
+  // still showing the pre-skip value (e.g. the Assignment page panel) could
+  // quietly move it back to Pending while it still reads as skipped.
+  if (taskContext?.skipped_at && status !== undefined && status !== "cancelled") {
+    return Response.json(
+      { error: "This task was skipped. Undo the skip first to change its status." },
+      { status: 409 }
+    );
   }
 
   const isTaskOwner = taskContext?.assigned_by === user.id;
