@@ -56,6 +56,7 @@ export type RawTask = {
    *  /api/assigned-tasks/[id]/skip) — its status is "cancelled" too. */
   skipped?: boolean;
   skipReason?: string | null;
+  skippedBy?: string | null;
 };
 
 export function statusDotClass(status: string): string {
@@ -353,6 +354,7 @@ export function normalizeAssignedRows(rawRows: Array<Record<string, unknown>>, c
           task_detail: (nested.task_detail as string | null) ?? null,
           skipped: Boolean(nested.skipped_at),
           skipReason: (nested.skip_reason as string | null) ?? null,
+          skippedBy: (nested.skipped_by as string | null) ?? null,
         };
       }
       const assignees = (row.assigned_task_assignees ?? []) as Array<{ va_id: string; status: string }>;
@@ -376,6 +378,7 @@ export function normalizeAssignedRows(rawRows: Array<Record<string, unknown>>, c
         task_detail: (row.task_detail as string | null) ?? null,
         skipped: Boolean(row.skipped_at),
         skipReason: (row.skip_reason as string | null) ?? null,
+        skippedBy: (row.skipped_by as string | null) ?? null,
       };
     })
     .filter((t): t is RawTask => Boolean(t.id && t.task_name));

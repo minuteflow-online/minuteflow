@@ -1223,6 +1223,27 @@ export default function ProductivityCalendarPage() {
     }
   }, [skipTarget, skipReasonText, showToast, refreshAfterScheduleChange, fetchCompareSchedules]);
 
+  // Undo a skip straight from the block. Same people the server allows (and
+  // TaskEditor shows Undo to): whoever skipped it, or an admin.
+  const [undoingSkipId, setUndoingSkipId] = useState<number | null>(null);
+  const canQuickUndoSkip = (task: RawTask) =>
+    !isClient && Boolean(task.skipped) && (hasBroadAdminAccess({ role }) || (!!userId && task.skippedBy === userId));
+  const undoSkip = useCallback(async (task: RawTask) => {
+    setUndoingSkipId(task.id);
+    try {
+      const res = await fetch(`/api/assigned-tasks/${task.id}/skip`, { method: "DELETE" });
+      const d = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        showToast("error", d.error || "Couldn't undo the skip.");
+        return;
+      }
+      showToast("success", "Skip undone — the task is back to Pending");
+      await Promise.all([refreshAfterScheduleChange(), fetchCompareSchedules()]);
+    } finally {
+      setUndoingSkipId(null);
+    }
+  }, [showToast, refreshAfterScheduleChange, fetchCompareSchedules]);
+
   // Corner chips on a block: Skipped (read-only), Skip, + Queue. One flex row
   // so Skip and + Queue sit side by side instead of on top of each other.
   const renderQueueButton = (task: RawTask, vaId: string | null) => {
@@ -1238,6 +1259,20 @@ export default function ProductivityCalendarPage() {
           >
             Skipped
           </span>
+        )}
+        {canQuickUndoSkip(task) && (
+          <button
+            type="button"
+            onClick={(e) => {
+              e.stopPropagation();
+              void undoSkip(task);
+            }}
+            disabled={undoingSkipId === task.id}
+            title="Undo the skip — back to Pending"
+            className="rounded-md border border-sand bg-white px-1.5 py-[2px] text-[8px] font-bold uppercase leading-tight text-walnut shadow hover:bg-cream disabled:opacity-50"
+          >
+            {undoingSkipId === task.id ? "…" : "Undo"}
+          </button>
         )}
         {skip && (
           <button
