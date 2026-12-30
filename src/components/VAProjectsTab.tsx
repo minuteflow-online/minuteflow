@@ -14,6 +14,7 @@ import { boardStatus } from "@/lib/subtaskStatusColumns";
 import { collapseRecurringSeries } from "@/lib/taskSchedule";
 import { PROJECT_STATUS_OPTIONS, PROJECT_STATUS_BY_VALUE } from "@/lib/projectStatus";
 import { formatDuration } from "@/lib/utils";
+import ProjectNotesPanel from "@/components/ProjectNotesPanel";
 import type { Profile, Project, ProjectKind, RecurringTaskTemplate } from "@/types/database";
 
 interface VAProjectsTabProps {
@@ -2714,6 +2715,9 @@ export default function VAProjectsTab({ activeProfiles, currentUserId, isAdmin =
                       ))}
                   </div>
                 )}
+
+                {/* Internal notes, each optionally shared with the client (MF05). */}
+                {!showDetails && <ProjectNotesPanel projectId={selectedProject.id} isClient={isClient} />}
 
                 {showDetails && (
                 <>

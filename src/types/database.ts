@@ -929,6 +929,20 @@ export interface Project {
   status: string;
 }
 
+/** Internal note on an Objective/Operation (CoVAP manual MF05). RLS on with no
+ *  browser grants — read and written only through /api/projects/notes, which
+ *  gives a client just the notes marked shared_with_client. */
+export interface ProjectNote {
+  id: string;
+  project_id: string;
+  author_id: string | null;
+  body: string;
+  shared_with_client: boolean;
+  created_at: string;
+  updated_at: string;
+  deleted_at: string | null;
+}
+
 export interface FixedPayTaskAttachment {
   id: number;
   task_id: number;
