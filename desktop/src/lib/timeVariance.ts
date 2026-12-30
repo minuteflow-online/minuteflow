@@ -1,0 +1,62 @@
+// Ported from src/lib/timeVariance.ts (keep the two in step). Estimate vs
+// actual for the Submit window — Handling Time in Toni's scoring draft.
+
+/** Over by more than this share of the estimate = ask why. */
+export const OVER_ESTIMATE_SHARE = 0.1;
+
+export const VARIANCE_REASON_MAX = 1000;
+
+export type TimeVariance = {
+  estimateMs: number;
+  actualMs: number;
+  /** actual − estimate; negative when under. */
+  diffMs: number;
+  /** diff ÷ estimate, e.g. 0.25 = 25% over. */
+  share: number;
+  /** More than 10% over — the case that needs a reason. */
+  overLimit: boolean;
+};
+
+/** Null when there's no estimate to compare against. */
+export function timeVariance(plannedMinutes: number | null | undefined, actualMs: number): TimeVariance | null {
+  if (plannedMinutes == null || !Number.isFinite(plannedMinutes) || plannedMinutes <= 0) return null;
+  const estimateMs = plannedMinutes * 60_000;
+  const actual = Math.max(0, Number.isFinite(actualMs) ? actualMs : 0);
+  const diffMs = actual - estimateMs;
+  const share = diffMs / estimateMs;
+  return { estimateMs, actualMs: actual, diffMs, share, overLimit: share > OVER_ESTIMATE_SHARE };
+}
+
+/** "1h 20m", "45m", "0m". */
+export function formatDurationMs(ms: number): string {
+  const totalMinutes = Math.round(Math.max(0, ms) / 60_000);
+  const hours = Math.floor(totalMinutes / 60);
+  const minutes = totalMinutes % 60;
+  if (hours === 0) return `${minutes}m`;
+  return minutes === 0 ? `${hours}h` : `${hours}h ${minutes}m`;
+}
+
+/** "+33%" / "−10%" / "on estimate". */
+export function formatShare(share: number): string {
+  const pct = Math.round(share * 100);
+  if (pct === 0) return "on estimate";
+  return pct > 0 ? `+${pct}%` : `\u2212${Math.abs(pct)}%`;
+}
+
+/** Trimmed, capped, or null when empty. */
+export function cleanVarianceReason(raw: unknown): string | null {
+  if (typeof raw !== "string") return null;
+  const text = raw.trim();
+  if (!text) return null;
+  return text.slice(0, VARIANCE_REASON_MAX);
+}
+
+/** What the task API hands the Submit and review screens. */
+export type TaskVarianceInfo = {
+  plannedMinutes: number | null;
+  originalPlannedMinutes: number | null;
+  actualMs: number;
+  varianceReason: string | null;
+  /** Output-based (fixed-pay) work isn't timed, so there's nothing to compare. */
+  timed: boolean;
+};
