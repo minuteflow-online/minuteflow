@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { ORG_TIMEZONE } from "@/lib/taskSchedule";
+import TimeVarianceSummary from "@/components/TimeVarianceSummary";
 
 type Person = { id: string; full_name: string | null; username: string | null } | null;
 
@@ -232,6 +233,7 @@ export default function TaskDetailModal({
 
         {task && (
           <div className="space-y-3 p-4">
+            <TimeVarianceSummary taskId={taskId} />
             <div className="grid grid-cols-2 gap-x-3 gap-y-1.5">
               {rows.map(([label, value]) => (
                 <div key={label}>

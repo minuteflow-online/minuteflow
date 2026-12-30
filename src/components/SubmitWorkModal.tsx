@@ -1,9 +1,16 @@
 "use client";
 
-import { useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { createClient } from "@/lib/supabase/client";
 import type { AssignedTaskStatus } from "@/types/database";
 import { countWords, submissionMeetsBar, MIN_SUBMISSION_WORDS } from "@/lib/submissions";
+import {
+  formatDurationMs,
+  formatShare,
+  timeVariance,
+  VARIANCE_REASON_MAX,
+  type TaskVarianceInfo,
+} from "@/lib/timeVariance";
 
 /**
  * Run before turning work in. Instructions show the task's own text inline,
@@ -78,6 +85,27 @@ export default function SubmitWorkModal({
   // because someone just clicked Submit, so "opened" already means "started
   // filling it out"; no idle phase to filter out like Log an Activity has.
   const openedAtRef = useRef(Date.now());
+
+  // Estimate vs actual (Handling Time, scoring draft 2026-12-30). More than
+  // 10% over asks for a reason — asked, never required: a missing reason is
+  // what the score counts, not something that blocks turning work in.
+  const [variance, setVariance] = useState<TaskVarianceInfo | null>(null);
+  const [varianceReason, setVarianceReason] = useState("");
+  useEffect(() => {
+    let cancelled = false;
+    fetch(`/api/assigned-tasks/${taskId}/submissions`)
+      .then((r) => (r.ok ? r.json() : null))
+      .then((data) => {
+        if (cancelled || !data?.variance) return;
+        setVariance(data.variance as TaskVarianceInfo);
+        setVarianceReason((data.variance as TaskVarianceInfo).varianceReason ?? "");
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [taskId]);
+  const overEstimate = variance?.timed ? timeVariance(variance.plannedMinutes, variance.actualMs) : null;
 
   const words = countWords(message);
   // A task nobody reviews only needs a submission that isn't empty — the
@@ -196,6 +224,9 @@ export default function SubmitWorkModal({
           progress_status: progressStatus,
           review_requested: progressStatus === "in_progress" && reviewRequested,
           form_fill_ms: Date.now() - openedAtRef.current,
+          ...(overEstimate?.overLimit && varianceReason.trim()
+            ? { variance_reason: varianceReason.trim() }
+            : {}),
         }),
       });
 
@@ -342,6 +373,39 @@ export default function SubmitWorkModal({
               className={`${inputClass} resize-none`}
             />
           </div>
+
+          {overEstimate && (
+            <div
+              className={`rounded-lg border p-2 ${
+                overEstimate.overLimit ? "border-amber-200 bg-amber-50" : "border-sand bg-cream/40"
+              }`}
+            >
+              <p className="text-[11px] text-espresso">
+                Estimated <span className="font-semibold">{formatDurationMs(overEstimate.estimateMs)}</span>
+                {" · "}Tracked <span className="font-semibold">{formatDurationMs(overEstimate.actualMs)}</span>
+                <span className={`ml-1 ${overEstimate.overLimit ? "font-semibold text-amber-600" : "text-stone"}`}>
+                  ({formatShare(overEstimate.share)})
+                </span>
+              </p>
+              {overEstimate.overLimit && (
+                <div className="mt-1.5">
+                  <label className={labelClass}>Why did it take longer?</label>
+                  <textarea
+                    value={varianceReason}
+                    onChange={(e) => setVarianceReason(e.target.value)}
+                    maxLength={VARIANCE_REASON_MAX}
+                    rows={2}
+                    disabled={saving}
+                    placeholder="e.g. the client added two more pages"
+                    className={`${inputClass} resize-none`}
+                  />
+                  <p className="mt-0.5 text-[10px] text-stone/70">
+                    More than 10% over the estimate. A short reason keeps it from counting against your Handling Time.
+                  </p>
+                </div>
+              )}
+            </div>
+          )}
 
           <div className="rounded-lg border border-sand bg-cream/40 p-2">
             <label className={labelClass}>

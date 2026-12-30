@@ -780,6 +780,12 @@ export interface AssignedTask {
    *  change the answer once this is true (see canChangeLockedReview). */
   review_required_locked: boolean;
   revision_count: number;
+  /** The first estimate, saved by a DB trigger the first time planned_minutes
+   *  changes (manual Memo 05). Null = never changed, so planned_minutes is it. */
+  original_planned_minutes?: number | null;
+  /** The VA's reason for running more than 10% over the estimate, given on
+   *  Submit (Handling Time, scoring draft 2026-12-30). */
+  variance_reason?: string | null;
   created_by: string | null;
   created_by_profile?: Pick<Profile, 'id' | 'full_name' | 'username'> | null;
   created_at: string;

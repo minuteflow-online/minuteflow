@@ -18,6 +18,7 @@ import { notifyAssigneesOfApproval } from "@/lib/notifyApproval";
 import { syncFixedPayTaskStatus } from "@/lib/fixedPayTaskSync";
 import { reversalOf } from "@/lib/submissionThread";
 import { isRevisionReason, type RevisionReason } from "@/lib/revisionReason";
+import { cleanVarianceReason, type TaskVarianceInfo } from "@/lib/timeVariance";
 
 const SUPABASE_URL = process.env.NEXT_PUBLIC_SUPABASE_URL!;
 const SUPABASE_SERVICE_ROLE_KEY = process.env.SUPABASE_SERVICE_ROLE_KEY!;
@@ -64,6 +65,47 @@ async function canAccessTask(
 
   if (error && error.code !== "PGRST116") throw error;
   return Boolean(data);
+}
+
+/**
+ * Estimate vs actual for the Submit and review screens (Handling Time in the
+ * scoring draft). Actual is every timed entry played against the task, a
+ * running one counted up to now. Best-effort: null on any error, so a task's
+ * thread never fails to load over this.
+ */
+async function taskVariance(admin: ReturnType<typeof adminClient>, taskId: string): Promise<TaskVarianceInfo | null> {
+  try {
+    const [{ data: task, error: taskError }, { data: logs, error: logError }] = await Promise.all([
+      admin
+        .from("assigned_tasks")
+        .select("planned_minutes, original_planned_minutes, variance_reason, fixed_pay_task_id")
+        .eq("id", taskId)
+        .maybeSingle(),
+      admin
+        .from("time_logs")
+        .select("duration_ms, start_time, end_time")
+        .eq("assigned_task_id", taskId)
+        .is("deleted_at", null),
+    ]);
+    if (taskError || logError || !task) return null;
+    const now = Date.now();
+    const actualMs = (logs ?? []).reduce(
+      (sum, l) =>
+        sum + entryDurationMs(l as { start_time: string; end_time: string | null; duration_ms: number | null }, now),
+      0
+    );
+    return {
+      plannedMinutes: (task.planned_minutes as number | null) ?? null,
+      // Only set once an estimate is changed; until then the current one is the first.
+      originalPlannedMinutes:
+        (task.original_planned_minutes as number | null) ?? (task.planned_minutes as number | null) ?? null,
+      actualMs,
+      varianceReason: (task.variance_reason as string | null) ?? null,
+      timed: task.fixed_pay_task_id == null,
+    };
+  } catch {
+    return null;
+  }
 }
 
 function adminClient() {
@@ -217,9 +259,11 @@ export async function GET(_request: Request, { params }: RouteContext) {
 
   if (error) return Response.json({ error: error.message }, { status: 500 });
 
-  return Response.json({
-    submissions: await withAttachments(admin, (data ?? []) as never),
-  });
+  const [submissions, variance] = await Promise.all([
+    withAttachments(admin, (data ?? []) as never),
+    taskVariance(admin, id),
+  ]);
+  return Response.json({ submissions, variance });
 }
 
 /**
@@ -305,6 +349,9 @@ export async function POST(request: Request, { params }: RouteContext) {
    *  task's most recent time log's form_fill_ms (Toni's call, 2026-11-13),
    *  same "Wizard Time" column the Log an Activity form already writes. */
   let formFillMs = 0;
+  /** Submit only: why the task ran more than 10% over its estimate. Saved on
+   *  the task, not the submission (scoring draft: "saved on the task"). */
+  let varianceReason: string | null = null;
   /**
    * On an approval, the reviewer can opt to file the reviewed submission's
    * links and attachments into its objective/operation's Docs & Files. Off
@@ -339,6 +386,7 @@ export async function POST(request: Request, { params }: RouteContext) {
     if (body.progress_status === "in_progress") progressStatus = "in_progress";
     reviewRequested = body.review_requested === true;
     formFillMs = Number.isFinite(Number(body.form_fill_ms)) ? Math.max(0, Math.floor(Number(body.form_fill_ms))) : 0;
+    varianceReason = cleanVarianceReason(body.variance_reason);
     if (body.file_to_project === true && Number.isInteger(body.file_submission_id)) {
       fileSubmissionId = body.file_submission_id as number;
     }
@@ -465,6 +513,12 @@ export async function POST(request: Request, { params }: RouteContext) {
       { error: insertError?.message ?? "Unable to save submission" },
       { status: 400 }
     );
+  }
+
+  // The VA's reason for running over the estimate. Best-effort, like the
+  // wizard time below: the submission itself is already saved.
+  if (messageType === "submission" && varianceReason) {
+    await admin.from("assigned_tasks").update({ variance_reason: varianceReason }).eq("id", Number(id));
   }
 
   // Submit Work's own wizard time, folded into the task's most recent time

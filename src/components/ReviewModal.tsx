@@ -12,6 +12,7 @@ import {
   type PickedRevisionReason,
   type RevisionReason,
 } from "@/lib/revisionReason";
+import TimeVarianceSummary from "@/components/TimeVarianceSummary";
 
 /** A file already uploaded to `task-attachments` via the signed-slot route,
  *  waiting to be hung off the submission row it's posted with. Same shape
@@ -355,6 +356,8 @@ export default function ReviewModal({
                 <p className="text-[12px] italic text-stone/60">Nothing written or attached.</p>
               )}
           </div>
+
+          {taskId != null && <TimeVarianceSummary taskId={taskId} />}
 
           {/* Gate 1 — Completeness. Stays open until an overall call is made,
               since a reviewer may want the checklist visible while deciding. */}
