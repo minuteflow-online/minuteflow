@@ -2587,7 +2587,7 @@ export default function VAProjectsTab({ activeProfiles, currentUserId, isAdmin =
                     className="text-[10px] font-semibold px-2 py-[2px] rounded-full border shrink-0 bg-slate-blue-soft text-slate-blue border-slate-blue/20 hover:bg-slate-blue/20 transition-colors"
                     title="Time tracked on this and its sub-items"
                   >
-                    {formatDuration(timeSummary.totalMs)} logged
+                    {timeSummary.totalMs > 0 ? `${formatDuration(timeSummary.totalMs)} logged` : "No time logged"}
                   </button>
                 )}
                 <button
