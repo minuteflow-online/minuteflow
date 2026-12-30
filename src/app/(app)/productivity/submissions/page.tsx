@@ -42,6 +42,16 @@ import {
   type TaskTime,
 } from "@/lib/submissionTime";
 import { buildShotSessions, exactCaptureTime, formatCaptureTime, type ReportLog, type ReportShot } from "@/lib/screenshotReport";
+import {
+  defaultReturnBy,
+  REVISION_REASON_HINTS,
+  REVISION_REASON_LABELS,
+  REVISION_REASONS,
+  isRevisionReason,
+  toDateTimeLocalValue,
+  type PickedRevisionReason,
+  type RevisionReason,
+} from "@/lib/revisionReason";
 import { CaptureGapPills, CaptureStatePills } from "@/components/ScreenshotReportPills";
 import { shownInFilters } from "@/lib/filterVisibility";
 
@@ -59,6 +69,8 @@ type FeedItem = {
   due_at: string | null;
   /** Revision only: not the VA's fault, so it cost them nothing. */
   no_fault?: boolean | null;
+  /** Revision only: why it was asked for — see revisionReason.ts. */
+  revision_reason?: string | null;
   /** Only meaningful when message_type is "submission" — the VA's own
    *  In Progress / Completed choice (Phase 2, Toni's call, 2026-11-02). */
   progress_status: "in_progress" | "completed" | null;
@@ -808,9 +820,11 @@ function SubmissionsPageInner() {
       dueAt?: string,
       attachments?: PendingAttachment[],
       fileToProject?: boolean,
-      noFault?: boolean
+      noFaultArg?: boolean,
+      revisionReason?: RevisionReason
     ) => {
       if (!item.task) return;
+      const noFault = noFaultArg || revisionReason === "no_fault";
       setBusyId(item.id);
       try {
         const res = await fetch(`/api/assigned-tasks/${item.task.id}/submissions`, {
@@ -821,6 +835,7 @@ function SubmissionsPageInner() {
             message: note?.trim() || REVIEW_DEFAULT_NOTE[outcome],
             due_at: dueAt || null,
             ...(outcome === "revision" && noFault ? { no_fault: true } : {}),
+            ...(outcome === "revision" && revisionReason ? { revision_reason: revisionReason } : {}),
             attachments,
             // Approval only: file the reviewed submission's links/attachments
             // into its objective/operation's Docs & Files.
@@ -2492,6 +2507,11 @@ function SubmissionEntry({
             </svg>
           </span>
           {item.no_fault && <span className="shrink-0 rounded-full border border-stone/20 bg-stone/10 px-2 py-[2px] text-[10px] font-semibold text-stone" title="Not the VA's fault — no accuracy points taken, not counted as a revision">No fault</span>}
+          {!item.no_fault && isRevisionReason(item.revision_reason) && (
+            <span className="shrink-0 rounded-full border border-amber-200 bg-amber-50 px-2 py-[2px] text-[10px] font-semibold text-amber-600" title="Why this revision was asked for">
+              {REVISION_REASON_LABELS[item.revision_reason]}
+            </span>
+          )}
           {!revisionOpen && <span className="min-w-0 truncate text-[11px] text-espresso">{note}</span>}
           <span className="shrink-0 text-[10px] text-stone/80">
             — {who} · {time}
@@ -3152,7 +3172,8 @@ function ThreadCard({
     dueAt?: string,
     attachments?: PendingAttachment[],
     fileToProject?: boolean,
-    noFault?: boolean
+    noFault?: boolean,
+    revisionReason?: RevisionReason
   ) => void;
   onAddNote: (
     item: FeedItem,
@@ -3317,6 +3338,8 @@ function ThreadCard({
   const [noteDraft, setNoteDraft] = useState("");
   const [noteMode, setNoteMode] = useState<null | "revision" | "note" | "flag">(null);
   const [revisionDue, setRevisionDue] = useState("");
+  /** Required before a revision can be sent (scoring draft, 2026-12-30). */
+  const [revisionReason, setRevisionReason] = useState<PickedRevisionReason | null>(null);
   const [reviewOpen, setReviewOpen] = useState(false);
 
   // Attach-by-paste/drag/upload on a note or revision request, same flow
@@ -3383,6 +3406,7 @@ function ThreadCard({
     const taskId = latest.task?.id;
     if (!taskId) return;
     if (noteMode === "revision" || noteMode === "flag" ? !note : !note && noteFiles.length === 0) return;
+    if (noteMode === "revision" && !revisionReason) return;
 
     setNoteUploadError("");
     setNoteUploading(true);
@@ -3423,7 +3447,10 @@ function ThreadCard({
           "revision",
           note,
           revisionDue ? new Date(revisionDue).toISOString() : undefined,
-          attachments.length > 0 ? attachments : undefined
+          attachments.length > 0 ? attachments : undefined,
+          undefined,
+          undefined,
+          revisionReason ?? undefined
         );
       } else {
         onAddNote(
@@ -3435,6 +3462,7 @@ function ThreadCard({
       }
       setNoteDraft("");
       setRevisionDue("");
+      setRevisionReason(null);
       setNoteFiles([]);
       setNoteMode(null);
     } finally {
@@ -3670,6 +3698,9 @@ function ThreadCard({
                 onClick={() => {
                   onReview(latest, "approval_reversed");
                   setNoteMode("revision");
+                  setRevisionReason(null);
+                  // "Return by" defaults to one working day out; editable, or clear it.
+                  setRevisionDue(toDateTimeLocalValue(defaultReturnBy(new Date(), timezone)));
                   setExpanded(true);
                 }}
                 disabled={busy}
@@ -3862,7 +3893,25 @@ function ThreadCard({
               {noteMode === "revision" && (
                 <div className="mt-1.5">
                   <label className="mb-1 block text-[10px] font-semibold uppercase tracking-wide text-walnut">
-                    New due date (optional)
+                    Reason
+                  </label>
+                  <div className="mb-1.5 flex flex-wrap gap-1">
+                    {REVISION_REASONS.map((r) => (
+                      <button
+                        key={r}
+                        type="button"
+                        onClick={() => setRevisionReason(r)}
+                        title={REVISION_REASON_HINTS[r]}
+                        className={`rounded-lg px-2.5 py-1 text-[10px] font-semibold transition-colors ${
+                          revisionReason === r ? "bg-sage text-white" : "bg-stone/10 text-stone hover:bg-stone/20"
+                        }`}
+                      >
+                        {REVISION_REASON_LABELS[r]}
+                      </button>
+                    ))}
+                  </div>
+                  <label className="mb-1 block text-[10px] font-semibold uppercase tracking-wide text-walnut">
+                    Return by (optional)
                   </label>
                   <input
                     type="datetime-local"
@@ -3892,7 +3941,8 @@ function ThreadCard({
                     noteUploading ||
                     (noteMode === "revision" || noteMode === "flag"
                       ? !noteDraft.trim()
-                      : !noteDraft.trim() && noteFiles.length === 0)
+                      : !noteDraft.trim() && noteFiles.length === 0) ||
+                    (noteMode === "revision" && !revisionReason)
                   }
                   className="rounded-lg bg-sage px-3 py-1 text-[11px] font-semibold text-white transition-colors hover:bg-sage/90 disabled:opacity-50"
                 >
@@ -3933,8 +3983,9 @@ function ThreadCard({
         <ReviewModal
           submission={latest}
           busy={busy}
-          onReview={(outcome, note, dueAt, attachments, _fileToProject, noFault) => {
-            onReview(latest, outcome, note, dueAt, attachments, undefined, noFault);
+          timezone={timezone}
+          onReview={(outcome, note, dueAt, attachments, _fileToProject, noFault, revisionReason) => {
+            onReview(latest, outcome, note, dueAt, attachments, undefined, noFault, revisionReason);
             setReviewOpen(false);
           }}
           onClose={() => setReviewOpen(false)}
@@ -3984,7 +4035,8 @@ function TimelineView({
     dueAt?: string,
     attachments?: PendingAttachment[],
     fileToProject?: boolean,
-    noFault?: boolean
+    noFault?: boolean,
+    revisionReason?: RevisionReason
   ) => void;
   onAddNote: (
     item: FeedItem,

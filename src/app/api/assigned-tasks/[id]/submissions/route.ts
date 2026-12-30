@@ -17,6 +17,7 @@ import { notifyOne } from "@/lib/notifyOne";
 import { notifyAssigneesOfApproval } from "@/lib/notifyApproval";
 import { syncFixedPayTaskStatus } from "@/lib/fixedPayTaskSync";
 import { reversalOf } from "@/lib/submissionThread";
+import { isRevisionReason, type RevisionReason } from "@/lib/revisionReason";
 
 const SUPABASE_URL = process.env.NEXT_PUBLIC_SUPABASE_URL!;
 const SUPABASE_SERVICE_ROLE_KEY = process.env.SUPABASE_SERVICE_ROLE_KEY!;
@@ -39,7 +40,7 @@ type CallerProfile = {
 const AUTO_COMPLETE_CATEGORIES = ["Communication", "Planning", "Collaboration"];
 
 const SUBMISSION_SELECT =
-  "id, assigned_task_id, user_id, message_type, content, submission_link, submission_comment, created_at, edited_at, edited_by, no_fault, profiles!task_submissions_user_id_profiles_fkey(id, full_name, username)";
+  "id, assigned_task_id, user_id, message_type, content, submission_link, submission_comment, created_at, edited_at, edited_by, no_fault, revision_reason, profiles!task_submissions_user_id_profiles_fkey(id, full_name, username)";
 
 function isAdminEquivalent(profile: CallerProfile) {
   return profile?.role === "admin" || profile?.role === "manager" || hasAdminPermission(profile, "task_management");
@@ -286,6 +287,10 @@ export async function POST(request: Request, { params }: RouteContext) {
   /** A revision that isn't the VA's fault — no accuracy points taken, not
    *  counted toward revision_count (Toni's call, 2026-11-15). */
   let noFault = false;
+  /** Why the revision was asked for (scoring draft, 2026-12-30). Optional
+   *  here — the Telegram link and older callers don't send one — but the
+   *  Review window requires it. No fault implies noFault above. */
+  let rawRevisionReason: unknown = undefined;
   /**
    * The VA's own call on a "submission": still working ("in_progress", stays
    * on the dashboard) or done ("completed", same as every submission before
@@ -327,6 +332,7 @@ export async function POST(request: Request, { params }: RouteContext) {
     const body = await request.json().catch(() => ({}));
     dueAt = typeof body.due_at === "string" && body.due_at ? body.due_at : null;
     noFault = body.no_fault === true;
+    rawRevisionReason = body.revision_reason;
     message = String(body.message ?? "").trim();
     link = String(body.link ?? "").trim();
     messageType = (body.message_type ?? "submission") as SubmissionMessageType;
@@ -375,6 +381,15 @@ export async function POST(request: Request, { params }: RouteContext) {
       { error: `Only Admin, CEO, or Founder can post '${messageType}'` },
       { status: 403 }
     );
+  }
+
+  let revisionReason: RevisionReason | null = null;
+  if (messageType === "revision" && rawRevisionReason != null && rawRevisionReason !== "") {
+    if (!isRevisionReason(rawRevisionReason)) {
+      return Response.json({ error: "Unknown revision reason" }, { status: 400 });
+    }
+    revisionReason = rawRevisionReason;
+    if (revisionReason === "no_fault") noFault = true;
   }
 
   // A screenshot or file is evidence on its own — a note attaching one
@@ -426,6 +441,7 @@ export async function POST(request: Request, { params }: RouteContext) {
       message_type: messageType,
       due_at: dueAt,
       ...(messageType === "revision" && noFault ? { no_fault: true } : {}),
+      ...(revisionReason ? { revision_reason: revisionReason } : {}),
       ...(messageType === "submission"
         ? { progress_status: progressStatus, review_requested: progressStatus === "in_progress" && reviewRequested }
         : {}),
