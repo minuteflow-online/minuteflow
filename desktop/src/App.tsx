@@ -26,6 +26,7 @@ import {
   type WorkContext,
 } from "./lib/workContext";
 import pkg from "../package.json";
+import HeaderClock from "./components/HeaderClock";
 
 // Desktop has no realtime channel (no supabase-js here), so this poll is the
 // whole web -> desktop sync latency; 15s was noticeably laggy in testing. It's
@@ -678,11 +679,17 @@ export default function App() {
     <div className="flex h-full flex-col bg-cream">
       {/* Top bar */}
       <div className="flex items-center justify-between border-b border-sand bg-white px-5 py-3 shrink-0">
-        <div>
-          <p className="text-sm font-bold text-espresso">
-            MinuteFlow <span className="text-[10px] font-normal text-stone">v{pkg.version}</span>
-          </p>
-          <p className="text-[11px] text-stone">{profile?.full_name || "—"}</p>
+        <div className="flex items-center gap-3">
+          <div>
+            <p className="text-sm font-bold text-espresso">
+              MinuteFlow <span className="text-[10px] font-normal text-stone">v{pkg.version}</span>
+            </p>
+            <p className="text-[11px] text-stone">{profile?.full_name || "—"}</p>
+          </div>
+          {/* Today's date and the time in the org's timezone, same as the website. */}
+          <div className="border-l border-sand pl-3">
+            <HeaderClock timezone={orgTimezone} />
+          </div>
         </div>
         <div className="flex items-center gap-2">
           <label
