@@ -1192,8 +1192,74 @@ export default function ProductivityCalendarPage() {
     }
   }, [refreshAfterScheduleChange, showToast]);
 
+  // Skip one occurrence of a recurring task straight from its block (CoVAP
+  // manual, Memo 03) — same endpoint and rules as the Skip in TaskEditor.
+  const [skipTarget, setSkipTarget] = useState<RawTask | null>(null);
+  const [skipReasonText, setSkipReasonText] = useState("");
+  const [skippingTask, setSkippingTask] = useState(false);
+  const canQuickSkip = (task: RawTask) =>
+    !isClient && task.isRecurring && !task.skipped && ["pending", "on_queue", "unassigned"].includes(task.status);
+  const confirmSkip = useCallback(async () => {
+    const reason = skipReasonText.trim();
+    if (!skipTarget || !reason) return;
+    setSkippingTask(true);
+    try {
+      const res = await fetch(`/api/assigned-tasks/${skipTarget.id}/skip`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ reason }),
+      });
+      const d = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        showToast("error", d.error || "Couldn't skip this task.");
+        return;
+      }
+      setSkipTarget(null);
+      setSkipReasonText("");
+      showToast("success", "Task skipped");
+      await Promise.all([refreshAfterScheduleChange(), fetchCompareSchedules()]);
+    } finally {
+      setSkippingTask(false);
+    }
+  }, [skipTarget, skipReasonText, showToast, refreshAfterScheduleChange, fetchCompareSchedules]);
+
+  // Corner chips on a block: Skipped (read-only), Skip, + Queue. One flex row
+  // so Skip and + Queue sit side by side instead of on top of each other.
+  const renderQueueButton = (task: RawTask, vaId: string | null) => {
+    const queue = renderQueueChip(task, vaId);
+    const skip = canQuickSkip(task);
+    if (!task.skipped && !skip && !queue) return null;
+    return (
+      <div className="pointer-events-auto absolute top-0.5 right-0.5 z-10 flex items-center gap-0.5">
+        {task.skipped && (
+          <span
+            title={task.skipReason ? `Skipped: ${task.skipReason}` : "Skipped"}
+            className="rounded-full border border-red-200 bg-red-50 px-1.5 py-[1px] text-[8px] font-bold uppercase leading-tight text-red-500"
+          >
+            Skipped
+          </span>
+        )}
+        {skip && (
+          <button
+            type="button"
+            onClick={(e) => {
+              e.stopPropagation();
+              setSkipReasonText("");
+              setSkipTarget(task);
+            }}
+            title="Skip this occurrence"
+            className="rounded-md border border-sand bg-white px-1.5 py-[2px] text-[8px] font-bold uppercase leading-tight text-terracotta shadow hover:bg-cream"
+          >
+            Skip
+          </button>
+        )}
+        {queue}
+      </div>
+    );
+  };
+
   // Changing a saved task stays with the agency for now — a client only adds.
-  const renderQueueButton = (task: RawTask, vaId: string | null) =>
+  const renderQueueChip = (task: RawTask, vaId: string | null) =>
     !isClient && task.status === "pending" && (
       <button
         type="button"
@@ -1210,7 +1276,7 @@ export default function ProductivityCalendarPage() {
         // escaping the block's edge like the "over" badge does) — blocks stack
         // back-to-back with no gap, so anything poking past the top edge lands
         // on the neighboring block above instead.
-        className="pointer-events-auto absolute top-0.5 right-0.5 z-10 rounded-md border border-sage-soft bg-sage px-1.5 py-[2px] text-[8px] font-bold uppercase leading-tight text-white shadow hover:bg-sage/90 disabled:opacity-50"
+        className="rounded-md border border-sage-soft bg-sage px-1.5 py-[2px] text-[8px] font-bold uppercase leading-tight text-white shadow hover:bg-sage/90 disabled:opacity-50"
       >
         {quickQueueingId === task.id ? "…" : "+ Queue"}
       </button>
@@ -1406,7 +1472,10 @@ export default function ProductivityCalendarPage() {
   // budget all read from this one place rather than each re-deriving a total.
   const durationsForDate = useCallback(
     (dateStr: string) => {
-      const blocked = scheduledForDate(dateStr).map((t) => ({
+      // A skipped recurring occurrence stays drawn (with its Skipped tag) but
+      // no longer counts toward the day's hours — that time is free again.
+      const dayBlocks = scheduledForDate(dateStr);
+      const blocked = dayBlocks.filter((t) => !t.skipped).map((t) => ({
         id: t.id,
         name: t.task_name,
         account: t.account,
@@ -1417,11 +1486,12 @@ export default function ProductivityCalendarPage() {
         minutes: minutesOf(t),
         timed: true,
       }));
-      const blockedIds = new Set(blocked.map((r) => r.id));
+      const blockedIds = new Set(dayBlocks.map((t) => t.id));
       const untimed = daySchedule
         .filter(
           (t) =>
             !blockedIds.has(t.id) &&
+            !t.skipped &&
             t.planned_minutes != null &&
             t.planned_minutes > 0 &&
             (t.start_date === dateStr || t.due_date === dateStr) &&
@@ -4367,6 +4437,65 @@ export default function ProductivityCalendarPage() {
               </>
             )}
           </div>
+          </div>
+        </div>
+      )}
+
+      {/* Skip one recurring occurrence — opened from a block's Skip chip. */}
+      {skipTarget && (
+        <div className="fixed inset-0 bg-black/30 flex items-center justify-center z-[60] p-4" onClick={() => !skippingTask && setSkipTarget(null)}>
+          <div className="bg-white rounded-xl border border-sand shadow-xl w-full max-w-sm" onClick={(e) => e.stopPropagation()}>
+            <div className="py-4 px-5 border-b border-parchment flex items-center justify-between">
+              <h3 className="text-sm font-bold text-espresso">Skip this occurrence</h3>
+              <button
+                onClick={() => setSkipTarget(null)}
+                disabled={skippingTask}
+                className="text-bark hover:text-terracotta text-lg leading-none cursor-pointer"
+              >
+                &times;
+              </button>
+            </div>
+            <div className="p-5 space-y-3">
+              <div>
+                <p className="text-[13px] font-semibold text-espresso leading-tight">{skipTarget.task_detail || skipTarget.task_name}</p>
+                <p className="text-[11px] text-stone/80">
+                  {[skipTarget.account, skipTarget.due_date ? formatDayLabel(skipTarget.due_date) : null].filter(Boolean).join(" · ")}
+                </p>
+              </div>
+              <p className="text-[11px] text-stone">
+                Only this day is skipped. The rest of the schedule stays as it is.
+              </p>
+              <div>
+                <label className="mb-1 block text-[10px] font-semibold text-walnut">Why are you skipping this one? (required)</label>
+                <textarea
+                  value={skipReasonText}
+                  onChange={(e) => setSkipReasonText(e.target.value)}
+                  maxLength={500}
+                  rows={3}
+                  autoFocus
+                  placeholder="e.g. Schedule changed, combined with next week's occurrence"
+                  className="w-full rounded-lg border border-sand px-2 py-1.5 text-xs text-espresso outline-none bg-white resize-none"
+                />
+              </div>
+              <div className="flex items-center justify-end gap-2">
+                <button
+                  type="button"
+                  onClick={() => setSkipTarget(null)}
+                  disabled={skippingTask}
+                  className="px-3 py-1 rounded-lg text-[10px] font-semibold bg-stone/10 text-stone hover:bg-stone/20 transition-colors"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="button"
+                  onClick={() => void confirmSkip()}
+                  disabled={skippingTask || !skipReasonText.trim()}
+                  className="px-3 py-1 rounded-lg bg-terracotta text-white text-[11px] font-semibold hover:bg-terracotta/90 transition-colors disabled:opacity-50"
+                >
+                  {skippingTask ? "Skipping…" : "Skip this one"}
+                </button>
+              </div>
+            </div>
           </div>
         </div>
       )}

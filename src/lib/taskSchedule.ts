@@ -52,6 +52,10 @@ export type RawTask = {
   isRecurring: boolean;
   todos: { id: number; text: string; sort_order: number }[];
   task_detail: string | null;
+  /** This occurrence of a recurring task was skipped on purpose (see
+   *  /api/assigned-tasks/[id]/skip) — its status is "cancelled" too. */
+  skipped?: boolean;
+  skipReason?: string | null;
 };
 
 export function statusDotClass(status: string): string {
@@ -327,7 +331,7 @@ function normalizeTodos(raw: unknown): { id: number; text: string; sort_order: n
 
 export function normalizeAssignedRows(rawRows: Array<Record<string, unknown>>, currentUserId: string): RawTask[] {
   return rawRows
-    .map((row) => {
+    .map((row): RawTask => {
       const nested = row.assigned_tasks as Record<string, unknown> | undefined;
       if (nested && typeof nested === "object") {
         return {
@@ -347,6 +351,8 @@ export function normalizeAssignedRows(rawRows: Array<Record<string, unknown>>, c
           isRecurring: Boolean(nested.recurring_template_id),
           todos: normalizeTodos(nested.task_todos),
           task_detail: (nested.task_detail as string | null) ?? null,
+          skipped: Boolean(nested.skipped_at),
+          skipReason: (nested.skip_reason as string | null) ?? null,
         };
       }
       const assignees = (row.assigned_task_assignees ?? []) as Array<{ va_id: string; status: string }>;
@@ -368,6 +374,8 @@ export function normalizeAssignedRows(rawRows: Array<Record<string, unknown>>, c
         isRecurring: Boolean(row.recurring_template_id),
         todos: normalizeTodos(row.task_todos),
         task_detail: (row.task_detail as string | null) ?? null,
+        skipped: Boolean(row.skipped_at),
+        skipReason: (row.skip_reason as string | null) ?? null,
       };
     })
     .filter((t): t is RawTask => Boolean(t.id && t.task_name));

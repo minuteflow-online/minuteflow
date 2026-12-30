@@ -13,6 +13,7 @@ import { assigneeNames as subtaskAssigneeNames } from "@/lib/subtaskDisplay";
 import { boardStatus } from "@/lib/subtaskStatusColumns";
 import { collapseRecurringSeries } from "@/lib/taskSchedule";
 import { PROJECT_STATUS_OPTIONS, PROJECT_STATUS_BY_VALUE } from "@/lib/projectStatus";
+import { formatDuration } from "@/lib/utils";
 import type { Profile, Project, ProjectKind, RecurringTaskTemplate } from "@/types/database";
 
 interface VAProjectsTabProps {
@@ -295,6 +296,18 @@ export default function VAProjectsTab({ activeProfiles, currentUserId, isAdmin =
   const [linkedOperations, setLinkedOperations] = useState<Project[]>([]);
 
   const [selectedProject, setSelectedProject] = useState<Project | null>(null);
+  // Tracked time for the open objective and its sub-objectives (CoVAP manual,
+  // Appendix B MF02/MF03) — from /api/projects/time-summary.
+  const [timeSummary, setTimeSummary] = useState<{
+    projectId: string;
+    totalMs: number;
+    byTask: { taskId: number; name: string; ms: number }[];
+    byPerson: { userId: string; name: string; ms: number }[] | null;
+  } | null>(null);
+  const [showTimeBreakdown, setShowTimeBreakdown] = useState(false);
+  // Direct link to one objective (MF01): ?id=<projectId> opens it. Applied once,
+  // after the list first loads, so the URL sync below can't clear the id first.
+  const deepLinkHandled = useRef(false);
   // Lighter default view (Figma reference, docs/objective-foundation-feature.md):
   // Objective Details form is hidden until requested, rather than shown by default.
   // Local/testing-only per Neil — not boss-approved as the permanent default yet.
@@ -418,6 +431,50 @@ export default function VAProjectsTab({ activeProfiles, currentUserId, isAdmin =
   useEffect(() => {
     void fetchProjects();
   }, [fetchProjects]);
+
+  // Open the objective named in ?id= once the list has loaded. An id this
+  // person can't see isn't in their list, so it simply stays on the overview.
+  useEffect(() => {
+    if (deepLinkHandled.current || loading || projects.length === 0) return;
+    deepLinkHandled.current = true;
+    const id = new URLSearchParams(window.location.search).get("id");
+    const match = id ? projects.find((p) => p.id === id) : undefined;
+    if (match) setSelectedProject(match);
+  }, [loading, projects]);
+
+  // Keep ?id= in step with the open objective, so the address bar can be
+  // copied or bookmarked. replaceState: no reload, no extra history entries.
+  useEffect(() => {
+    if (!deepLinkHandled.current) return;
+    const url = new URL(window.location.href);
+    if (selectedProject) url.searchParams.set("id", selectedProject.id);
+    else url.searchParams.delete("id");
+    if (url.href !== window.location.href) window.history.replaceState(window.history.state, "", url.href);
+  }, [selectedProject]);
+
+  const copyObjectiveLink = async (project: Project) => {
+    const url = new URL(window.location.href);
+    url.search = "";
+    url.hash = "";
+    url.searchParams.set("id", project.id);
+    try {
+      await navigator.clipboard.writeText(url.href);
+      showToast("success", "Link copied");
+    } catch {
+      showToast("error", "Couldn't copy the link");
+    }
+  };
+
+  const fetchTimeSummary = useCallback(async (projectId: string) => {
+    try {
+      const res = await fetch(`/api/projects/time-summary?projectId=${encodeURIComponent(projectId)}`, { cache: "no-store" });
+      if (!res.ok) return;
+      const d = await res.json();
+      setTimeSummary({ projectId, totalMs: d.totalMs ?? 0, byTask: d.byTask ?? [], byPerson: d.byPerson ?? null });
+    } catch {
+      // leave the card hidden if it fails
+    }
+  }, []);
 
   // Operations can optionally link to the Objective they serve
   useEffect(() => {
@@ -609,6 +666,9 @@ export default function VAProjectsTab({ activeProfiles, currentUserId, isAdmin =
     setSubtaskView("checklist");
     setShowAddSubtask(false);
     setRecurringTemplates([]);
+    setTimeSummary(null);
+    setShowTimeBreakdown(false);
+    void fetchTimeSummary(selectedProject.id);
     void fetchSubtasks(selectedProject.id);
     void fetchOutputSubtasks(selectedProject.id);
     void fetchVaAccess(selectedProject.id);
@@ -2520,7 +2580,59 @@ export default function VAProjectsTab({ activeProfiles, currentUserId, isAdmin =
                 }`}>
                   {selectedProject.is_active ? "Active" : "Inactive"}
                 </span>
+                {timeSummary?.projectId === selectedProject.id && (
+                  <button
+                    type="button"
+                    onClick={() => setShowTimeBreakdown((v) => !v)}
+                    className="text-[10px] font-semibold px-2 py-[2px] rounded-full border shrink-0 bg-slate-blue-soft text-slate-blue border-slate-blue/20 hover:bg-slate-blue/20 transition-colors"
+                    title="Time tracked on this and its sub-items"
+                  >
+                    {formatDuration(timeSummary.totalMs)} logged
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={() => void copyObjectiveLink(selectedProject)}
+                  className="px-3 py-1 rounded-lg text-[10px] font-semibold bg-stone/10 text-stone hover:bg-stone/20 transition-colors shrink-0"
+                >
+                  Copy link
+                </button>
               </div>
+
+              {showTimeBreakdown && timeSummary?.projectId === selectedProject.id && (
+                <div className="rounded-xl border border-sand bg-white p-4 space-y-3">
+                  <div className="flex items-center justify-between">
+                    <h3 className="text-xs font-bold text-espresso uppercase tracking-wide">Time logged</h3>
+                    <span className="text-[11px] font-semibold text-espresso">{formatDuration(timeSummary.totalMs)}</span>
+                  </div>
+                  {timeSummary.byTask.length === 0 ? (
+                    <p className="text-[11px] text-stone">No time tracked on this {kindLabel.toLowerCase()} yet.</p>
+                  ) : (
+                    <div className="grid gap-3 md:grid-cols-2">
+                      <div className="space-y-1">
+                        <p className="text-[10px] font-semibold text-walnut tracking-wide uppercase">By task</p>
+                        {timeSummary.byTask.map((t) => (
+                          <div key={t.taskId} className="flex items-center justify-between gap-2 text-[11px]">
+                            <span className="text-espresso truncate">{t.name}</span>
+                            <span className="text-bark shrink-0">{formatDuration(t.ms)}</span>
+                          </div>
+                        ))}
+                      </div>
+                      {timeSummary.byPerson && (
+                        <div className="space-y-1">
+                          <p className="text-[10px] font-semibold text-walnut tracking-wide uppercase">By person</p>
+                          {timeSummary.byPerson.map((p) => (
+                            <div key={p.userId} className="flex items-center justify-between gap-2 text-[11px]">
+                              <span className="text-espresso truncate">{p.name}</span>
+                              <span className="text-bark shrink-0">{formatDuration(p.ms)}</span>
+                            </div>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+                  )}
+                </div>
+              )}
 
               {/* Tabs — one shared box for everything inside a project. */}
               <div className="flex flex-wrap items-center gap-1 rounded-lg border border-sand bg-parchment/40 p-1">
