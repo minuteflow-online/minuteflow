@@ -6,6 +6,7 @@
 // (see db.ts's own comment on staying a thin PostgREST+fetch client).
 import { ensureAuth } from "./db";
 import { API_BASE, SUPABASE_URL, SUPABASE_ANON_KEY } from "./config";
+import type { TaskVarianceInfo } from "./timeVariance";
 
 /** A message on its own has to say something — this is the bar. */
 export const MIN_SUBMISSION_WORDS = 15;
@@ -109,6 +110,23 @@ export interface SubmitWorkResult {
   autoStatus?: string;
 }
 
+/** Estimate vs actual for the Submit window — the same GET the web's
+ *  SubmitWorkModal reads. Null on any problem: the box just doesn't show. */
+export async function fetchTaskVariance(assignedTaskId: number): Promise<TaskVarianceInfo | null> {
+  const session = await ensureAuth();
+  if (!session) return null;
+  try {
+    const res = await fetch(`${API_BASE}/api/assigned-tasks/${assignedTaskId}/submissions`, {
+      headers: { Authorization: `Bearer ${session.access_token}` },
+    });
+    if (!res.ok) return null;
+    const data = await res.json().catch(() => ({}));
+    return (data.variance as TaskVarianceInfo | undefined) ?? null;
+  } catch {
+    return null;
+  }
+}
+
 /** Saves the submission row once every attachment is already in storage. */
 export async function postSubmission(
   assignedTaskId: number,
@@ -123,6 +141,9 @@ export async function postSubmission(
     /** How long the Submit Work modal was open, ms (Toni's call,
      *  2026-11-13) — folded into "Wizard Time" in Reports. */
     formFillMs?: number;
+    /** Why the task ran more than 10% over its estimate — saved on the task.
+     *  Asked, never required (Handling Time, scoring draft 2026-12-30). */
+    varianceReason?: string;
   }
 ): Promise<SubmitWorkResult> {
   const session = await ensureAuth();
@@ -142,6 +163,7 @@ export async function postSubmission(
         progress_status: params.progressStatus ?? "completed",
         review_requested: params.progressStatus === "in_progress" && params.reviewRequested === true,
         form_fill_ms: params.formFillMs ?? 0,
+        ...(params.varianceReason?.trim() ? { variance_reason: params.varianceReason.trim() } : {}),
       }),
     });
     const data = await res.json().catch(() => ({}));

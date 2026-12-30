@@ -223,11 +223,14 @@ async function postSubmissionFiles(
  * GET /api/assigned-tasks/[id]/submissions
  * The full thread for one task, oldest first.
  */
-export async function GET(_request: Request, { params }: RouteContext) {
-  const supabase = await createClient();
+export async function GET(request: Request, { params }: RouteContext) {
+  // Bearer-token fallback for the desktop app, same as POST below: its Submit
+  // window reads the estimate vs actual from here. Same access rule applies.
+  const bearerToken = request.headers.get("authorization")?.replace(/^Bearer\s+/i, "") || undefined;
+  const supabase = await createClient(bearerToken);
   const {
     data: { user },
-  } = await supabase.auth.getUser();
+  } = await supabase.auth.getUser(bearerToken);
   if (!user) return Response.json({ error: "Unauthorized" }, { status: 401 });
 
   const { data: profile } = await supabase
@@ -281,8 +284,9 @@ export async function GET(_request: Request, { params }: RouteContext) {
  */
 export async function POST(request: Request, { params }: RouteContext) {
   // Bearer-token fallback for the desktop app — see project-messages/route.ts's
-  // identical comment and PR #167. Only this handler needs it: GET/PATCH/DELETE
-  // below are admin-only surfaces the desktop app doesn't call.
+  // identical comment and PR #167. GET above takes it too (the desktop Submit
+  // window's estimate vs actual); PATCH/DELETE are admin-only surfaces the
+  // desktop app doesn't call.
   const bearerToken = request.headers.get("authorization")?.replace(/^Bearer\s+/i, "") || undefined;
   const supabase = await createClient(bearerToken);
   const {
