@@ -3,6 +3,15 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { createClient } from "@/lib/supabase/client";
 import type { TaskSubmissionAttachment } from "@/lib/submissions";
+import {
+  defaultReturnBy,
+  REVISION_REASON_HINTS,
+  REVISION_REASON_LABELS,
+  REVISION_REASONS,
+  toDateTimeLocalValue,
+  type PickedRevisionReason,
+  type RevisionReason,
+} from "@/lib/revisionReason";
 
 /** A file already uploaded to `task-attachments` via the signed-slot route,
  *  waiting to be hung off the submission row it's posted with. Same shape
@@ -59,6 +68,7 @@ export default function ReviewModal({
   onReview,
   onClose,
   initialFileToProject = false,
+  timezone = "America/New_York",
 }: {
   submission: ReviewableSubmission;
   busy: boolean;
@@ -68,9 +78,12 @@ export default function ReviewModal({
     dueAt?: string,
     attachments?: PendingAttachment[],
     fileToProject?: boolean,
-    noFault?: boolean
+    noFault?: boolean,
+    revisionReason?: RevisionReason
   ) => void;
   onClose: () => void;
+  /** Org timezone — decides which days are working days for "Return by". */
+  timezone?: string;
   /** "File to Assets, Docs & Files" — decided on the submission card itself,
    *  next to SC Data, before this modal ever opens (Toni's call, 2026-11-11).
    *  No checkbox in here anymore; Approve just carries whatever was ticked. */
@@ -90,8 +103,10 @@ export default function ReviewModal({
   const [qualityMode, setQualityMode] = useState<null | "revision" | "rejection">(null);
   const [qualityNote, setQualityNote] = useState("");
   const [revisionDue, setRevisionDue] = useState("");
-  /** A revision that isn't the VA's fault: no accuracy points taken, not counted. */
-  const [noFault, setNoFault] = useState(false);
+  /** Why the revision is asked for — required (scoring draft, 2026-12-30).
+   *  No fault keeps working as before: no accuracy points taken, not counted. */
+  const [revisionReason, setRevisionReason] = useState<PickedRevisionReason | null>(null);
+  const noFault = revisionReason === "no_fault";
 
   const taskId = submission.task?.id ?? null;
 
@@ -201,7 +216,8 @@ export default function ReviewModal({
         qualityMode === "revision" && revisionDue ? new Date(revisionDue).toISOString() : undefined,
         attachments.length > 0 ? attachments : undefined,
         undefined,
-        qualityMode === "revision" && noFault
+        qualityMode === "revision" && noFault,
+        qualityMode === "revision" && revisionReason ? revisionReason : undefined
       );
     } finally {
       setRevisionProgress("");
@@ -425,7 +441,15 @@ export default function ReviewModal({
                   <button
                     onClick={() => {
                       if (!incompleteNote.trim()) return;
-                      onReview("revision", `Incomplete — ${incompleteNote.trim()}`);
+                      onReview(
+                        "revision",
+                        `Incomplete — ${incompleteNote.trim()}`,
+                        defaultReturnBy(new Date(), timezone).toISOString(),
+                        undefined,
+                        undefined,
+                        false,
+                        "incomplete"
+                      );
                     }}
                     disabled={
                       busy || (todos?.length ?? 0) <= confirmed.size || !incompleteNote.trim()
@@ -467,15 +491,29 @@ export default function ReviewModal({
                     </p>
                   )}
                   {qualityMode === "revision" && (
-                    <label className="mb-1.5 flex cursor-pointer select-none items-center gap-1 text-[10px] text-walnut">
-                      <input
-                        type="checkbox"
-                        checked={noFault}
-                        onChange={(e) => setNoFault(e.target.checked)}
-                        className="accent-sage"
-                      />
-                      No fault — doesn&apos;t count against them
-                    </label>
+                    <div className="mb-1.5">
+                      <label className="mb-1 block text-[10px] font-semibold uppercase tracking-wide text-walnut">
+                        Reason
+                      </label>
+                      <div className="flex flex-wrap gap-1">
+                        {REVISION_REASONS.map((r) => (
+                          <button
+                            key={r}
+                            type="button"
+                            onClick={() => setRevisionReason(r)}
+                            title={REVISION_REASON_HINTS[r]}
+                            className={`rounded-lg px-2.5 py-1 text-[10px] font-semibold transition-colors ${
+                              revisionReason === r ? "bg-sage text-white" : "bg-stone/10 text-stone hover:bg-stone/20"
+                            }`}
+                          >
+                            {REVISION_REASON_LABELS[r]}
+                          </button>
+                        ))}
+                      </div>
+                      {noFault && (
+                        <p className="mt-0.5 text-[10px] text-stone">Doesn&apos;t count against them.</p>
+                      )}
+                    </div>
                   )}
                   <label className="mb-1 block text-[10px] font-semibold uppercase tracking-wide text-walnut">
                     {qualityMode === "rejection" ? "Why is this being rejected?" : "What needs changing?"}
@@ -492,7 +530,7 @@ export default function ReviewModal({
                   {qualityMode === "revision" && (
                     <div className="mt-1.5">
                       <label className="mb-1 block text-[10px] font-semibold uppercase tracking-wide text-walnut">
-                        New due date (optional)
+                        Return by (optional)
                       </label>
                       <input
                         type="datetime-local"
@@ -551,7 +589,12 @@ export default function ReviewModal({
                   <div className="mt-1.5 flex items-center gap-2">
                     <button
                       onClick={submitQualityNote}
-                      disabled={busy || revisionUploading || !qualityNote.trim()}
+                      disabled={
+                        busy ||
+                        revisionUploading ||
+                        !qualityNote.trim() ||
+                        (qualityMode === "revision" && !revisionReason)
+                      }
                       className={`rounded-lg px-3 py-1 text-[11px] font-semibold text-white transition-colors disabled:opacity-50 ${
                         qualityMode === "rejection" ? "bg-terracotta hover:bg-[#a85840]" : "bg-sage hover:bg-sage/90"
                       }`}
@@ -579,7 +622,12 @@ export default function ReviewModal({
                     Approve
                   </button>
                   <button
-                    onClick={() => setQualityMode("revision")}
+                    onClick={() => {
+                      setQualityMode("revision");
+                      setRevisionReason(null);
+                      // "Return by" defaults to one working day out; editable, or clear it.
+                      setRevisionDue(toDateTimeLocalValue(defaultReturnBy(new Date(), timezone)));
+                    }}
                     disabled={busy}
                     className="rounded-lg bg-stone/10 px-3 py-1 text-[11px] font-semibold text-stone transition-colors hover:bg-stone/20 disabled:opacity-50"
                   >

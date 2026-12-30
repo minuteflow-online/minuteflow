@@ -66,6 +66,8 @@ export interface TaskSubmission {
   edited_by: string | null;
   /** Revision only: not the VA's fault, so it cost them nothing. */
   no_fault?: boolean | null;
+  /** Revision only: why it was asked for — see revisionReason.ts. */
+  revision_reason?: string | null;
   attachments: TaskSubmissionAttachment[];
   profiles?: { id: string; full_name: string | null; username: string | null } | null;
 }
