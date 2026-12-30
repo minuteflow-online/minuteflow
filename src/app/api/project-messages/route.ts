@@ -3,6 +3,7 @@ import { createClient } from "@/lib/supabase/server";
 import { canAccessProject, serviceClient } from "@/lib/projectAccess";
 import { notifyMentions } from "@/lib/notifyMentions";
 import { fetchAttachmentsByTargets } from "@/lib/messageAttachments";
+import { richTextToPlain } from "@/lib/richText";
 
 export const dynamic = "force-dynamic";
 
@@ -190,7 +191,8 @@ export async function POST(request: Request) {
 
   const p = profile as { full_name?: string | null; username?: string | null } | null;
   await notifyMentions({
-    text: content,
+    // A page Objective can be formatted (HTML); mention the visible text only.
+    text: richTextToPlain(content),
     senderId: user.id,
     senderName: p?.full_name || p?.username || "Someone",
     context: `“${title}”`,

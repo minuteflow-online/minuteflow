@@ -27,8 +27,12 @@ interface RichTextEditorProps {
   value: string;
   onChange: (html: string) => void;
   placeholder?: string;
-  /** Uploads an image and resolves to its public URL (or null on failure). */
-  onUploadImage: (file: File) => Promise<string | null>;
+  /** Uploads an image and resolves to its public URL (or null on failure).
+   *  Leave it out where inline images don't belong (no public image bucket);
+   *  the image button is then hidden and pasted/dropped images go to
+   *  onImageFile instead, e.g. to be attached alongside the message. */
+  onUploadImage?: (file: File) => Promise<string | null>;
+  onImageFile?: (file: File) => void;
   /**
    * Filled in by the editor: inserts text where the cursor last was (visual or
    * HTML view). Returns false when the cursor hasn't been placed in the message yet.
@@ -36,7 +40,7 @@ interface RichTextEditorProps {
   insertAtCursorRef?: MutableRefObject<((text: string) => boolean) | null>;
 }
 
-export default function RichTextEditor({ value, onChange, placeholder, onUploadImage, insertAtCursorRef }: RichTextEditorProps) {
+export default function RichTextEditor({ value, onChange, placeholder, onUploadImage, onImageFile, insertAtCursorRef }: RichTextEditorProps) {
   const editorRef = useRef<HTMLDivElement>(null);
   const savedRange = useRef<Range | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
@@ -217,6 +221,10 @@ export default function RichTextEditor({ value, onChange, placeholder, onUploadI
   const insertImageFile = useCallback(
     async (file: File) => {
       if (!file.type.startsWith("image/")) return;
+      if (!onUploadImage) {
+        onImageFile?.(file);
+        return;
+      }
       setUploading(true);
       try {
         const url = await onUploadImage(file);
@@ -228,7 +236,7 @@ export default function RichTextEditor({ value, onChange, placeholder, onUploadI
         setUploading(false);
       }
     },
-    [onUploadImage, emit]
+    [onUploadImage, onImageFile, emit]
   );
 
   // Clicking an image selects it (outlined via data-selected) so its size can be changed.
@@ -365,6 +373,7 @@ export default function RichTextEditor({ value, onChange, placeholder, onUploadI
             <path d="M14 11a5 5 0 00-7.54-.54l-3 3a5 5 0 007.07 7.07l1.71-1.71" />
           </svg>
         </button>
+        {onUploadImage && (
         <button
           type="button"
           title="Insert image at cursor"
@@ -386,6 +395,7 @@ export default function RichTextEditor({ value, onChange, placeholder, onUploadI
             </svg>
           )}
         </button>
+        )}
         <span className="mx-1 h-4 w-px bg-sand" />
         <button type="button" title="Clear formatting" onMouseDown={keep} onClick={() => exec("removeFormat")} className={`${btn} text-stone`}>
           Clear

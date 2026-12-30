@@ -9,6 +9,8 @@ import PdfPreviewModal from "@/components/PdfPreviewModal";
 import MultiSelectFilter from "@/components/MultiSelectFilter";
 import { PROJECT_STATUS_BY_VALUE } from "@/lib/projectStatus";
 import { useToast } from "@/contexts/ToastProvider";
+import RichTextEditor from "@/components/RichTextEditor";
+import { RICH_TEXT_CLASSES, ensureRichHtml, isRichEmpty, isRichHtml, plainToHtml, renderBroadcastHtml, sanitizeRichHtml } from "@/lib/richText";
 
 type Stats = Record<string, { total: number; done: number }>;
 // Sentinel title marking the one project_messages row that holds a page's
@@ -325,6 +327,9 @@ export default function ObjectiveOverview({ projects, onSelect, scopeId = null, 
   const [objComposing, setObjComposing] = useState(false);
   const [objText, setObjText] = useState("");
   const [objSaving, setObjSaving] = useState(false);
+  // Files and a link on the page Objective (CoVAP manual, Memo 08) — same
+  // attachment store as "+ Topic" posts.
+  const objComposer = useAttachmentComposer();
   // Open message thread + reply.
   const [activeThreadId, setActiveThreadId] = useState<number | null>(null);
   const [reply, setReply] = useState("");
@@ -619,7 +624,11 @@ export default function ObjectiveOverview({ projects, onSelect, scopeId = null, 
   // belongs to.
   const savePageObjective = async () => {
     if (!scopeId) return;
-    const text = objText.trim();
+    // Formatted text from the rich editor, cleaned the same way Broadcasts are.
+    // An attachment alone is content too, like on a "+ Topic" post.
+    const text = isRichEmpty(objText)
+      ? (objComposer.hasAttachment ? objComposer.fallbackBody : "")
+      : sanitizeRichHtml(ensureRichHtml(objText.trim()));
     setObjSaving(true);
     try {
       let res: Response | null = null;
@@ -641,6 +650,9 @@ export default function ObjectiveOverview({ projects, onSelect, scopeId = null, 
           showToast("error", "Couldn't save the objective. Please try again.");
           return;
         }
+        const d = await res.json().catch(() => ({}));
+        const savedId = pageObjectiveMsg?.id ?? d.message?.id;
+        if (savedId && objComposer.hasAttachment) await objComposer.flush("project_message", savedId);
         showToast("success", "Objective saved");
       }
       setObjComposing(false);
@@ -989,7 +1001,13 @@ export default function ObjectiveOverview({ projects, onSelect, scopeId = null, 
             {scopeId && (
               <button
                 type="button"
-                onClick={() => { setObjText(pageObjective); setObjComposing((v) => !v); }}
+                onClick={() => {
+                  // Older objectives are plain text; open them in the editor
+                  // with their line breaks kept.
+                  setObjText(isRichHtml(pageObjective) ? pageObjective : plainToHtml(pageObjective));
+                  objComposer.reset();
+                  setObjComposing((v) => !v);
+                }}
                 className="px-3 py-1 rounded-lg text-[10px] font-semibold bg-amber text-white hover:bg-amber/90 transition-colors"
               >
                 {objComposing ? "Cancel" : "+ Objective"}
@@ -1010,13 +1028,19 @@ export default function ObjectiveOverview({ projects, onSelect, scopeId = null, 
         {scopeId && (objComposing ? (
           <div className="space-y-2 rounded-lg border border-amber/30 bg-amber-soft/40 p-3">
             <p className="text-[9px] font-bold text-amber uppercase tracking-wide">Objective of this page</p>
-            <textarea
+            <RichTextEditor
               value={objText}
-              onChange={(e) => setObjText(e.target.value)}
-              placeholder="A short objective — what is this page for?"
-              rows={2}
-              className="w-full rounded-lg border border-sand px-2 py-1.5 text-[12px] text-espresso outline-none bg-white resize-none"
+              onChange={setObjText}
+              placeholder="What is this page for? Paste from a doc or email and the formatting stays."
+              onImageFile={(file) => objComposer.addFiles([file])}
             />
+            {(pageObjectiveMsg?.attachments?.length ?? 0) > 0 && (
+              <div>
+                <p className="text-[10px] font-semibold text-walnut">Already attached</p>
+                <AttachmentList attachments={pageObjectiveMsg?.attachments} />
+              </div>
+            )}
+            <AttachmentPicker composer={objComposer} disabled={objSaving} />
             <div className="flex justify-end">
               <button
                 type="button"
@@ -1031,7 +1055,12 @@ export default function ObjectiveOverview({ projects, onSelect, scopeId = null, 
         ) : pageObjective ? (
           <div className="rounded-lg border border-amber/30 bg-amber-soft/40 px-3 py-2">
             <p className="text-[9px] font-bold text-amber uppercase tracking-wide">Objective</p>
-            <p className="mt-0.5 text-[12px] text-espresso whitespace-pre-wrap">{pageObjective}</p>
+            {/* Sanitized on display too (allowlist), so nothing stored can run script. */}
+            <div
+              className={`mt-0.5 text-[12px] text-espresso break-words ${RICH_TEXT_CLASSES}`}
+              dangerouslySetInnerHTML={{ __html: renderBroadcastHtml(pageObjective) }}
+            />
+            <AttachmentList attachments={pageObjectiveMsg?.attachments} />
           </div>
         ) : null)}
         {composing && (
