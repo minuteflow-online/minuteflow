@@ -932,8 +932,8 @@ export default function ActivityLog({
                     </td>
 
                     {/* Task + badges */}
-                    <td className="py-2.5 px-3 text-[12px] border-b border-parchment align-top text-espresso max-w-[180px]">
-                      <div className={`flex items-center gap-1 ${isExpanded ? "" : "max-w-[180px]"}`}>
+                    <td className="py-2.5 px-3 text-[12px] border-b border-parchment align-top text-espresso max-w-[240px]">
+                      <div className={`flex items-center gap-1 ${isExpanded ? "" : "max-w-[240px]"}`}>
                         <span className={`font-semibold ${isExpanded ? "whitespace-pre-wrap break-words" : "overflow-hidden text-ellipsis whitespace-nowrap"}`}>
                           {log.task_name}
                         </span>
