@@ -19,6 +19,8 @@ import { ProductivityMeterWidget } from "@/components/ProductivityMeterWidget";
 import { useUrlTab } from "@/hooks/useUrlTab";
 import { ProgressBar } from "@/components/VAPerformanceMetrics";
 import { isLate } from "@/lib/onTime";
+import { formatDurationMs, formatShare, handlingBucket, summarizeHandlingTime, timeVariance } from "@/lib/timeVariance";
+import { useTaskVariances } from "@/hooks/useTaskVariances";
 import { shiftHoursFromProfile, workDaysFromProfile } from "@/lib/budget";
 import { isBreakLike } from "@/lib/awayCategories";
 import { shownInFilters } from "@/lib/filterVisibility";
@@ -993,6 +995,63 @@ export default function ReportsPage() {
 
     return { rows, totals };
   }, [filteredSubmissions, assignedTasks, revisionDeadlines, profiles, orgTimezone]);
+
+  /* ── Handling Time ────────────────────────────────────────
+   * Estimate vs actual on each task submitted in range, from the same loader
+   * as the Submit window (whole-task time). Counts per VA via
+   * summarizeHandlingTime; the over-estimate list carries the reasons, which
+   * the draft wants accessible in Insights. */
+  const handlingTaskIds = useMemo(() => filteredSubmissions.map((s) => s.assigned_task_id), [filteredSubmissions]);
+  const varianceByTask = useTaskVariances(handlingTaskIds);
+  const handlingByVa = useMemo(() => {
+    const items = filteredSubmissions
+      .filter((s): s is SubmissionRow & { assigned_task_id: number } => s.assigned_task_id != null)
+      .map((s) => ({ userId: s.user_id, taskId: s.assigned_task_id }));
+    const { byUser, totals } = summarizeHandlingTime(items, varianceByTask);
+    const nameOf = (id: string) => {
+      const p = profiles.find((x) => x.id === id);
+      return p?.full_name || p?.username || "Unknown";
+    };
+    const rows = Array.from(byUser.entries())
+      .map(([userId, c]) => ({ userId, name: nameOf(userId), ...c }))
+      .sort((a, b) => a.name.localeCompare(b.name));
+
+    const taskById = new Map(assignedTasks.map((t) => [t.id, t]));
+    const seen = new Set<string>();
+    const overTasks: Array<{
+      userId: string;
+      taskId: number;
+      taskName: string;
+      vaName: string;
+      estimateMs: number;
+      actualMs: number;
+      share: number;
+      reason: string | null;
+    }> = [];
+    for (const { userId, taskId } of items) {
+      const key = `${userId}:${taskId}`;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      const info = varianceByTask.get(taskId);
+      if (!info) continue;
+      const bucket = handlingBucket(info);
+      if (bucket !== "over_reason" && bucket !== "over_no_reason") continue;
+      const v = timeVariance(info.plannedMinutes, info.actualMs);
+      if (!v) continue;
+      overTasks.push({
+        userId,
+        taskId,
+        taskName: taskById.get(taskId)?.task_name || "Untitled task",
+        vaName: nameOf(userId),
+        estimateMs: v.estimateMs,
+        actualMs: v.actualMs,
+        share: v.share,
+        reason: info.varianceReason?.trim() || null,
+      });
+    }
+    overTasks.sort((a, b) => b.share - a.share);
+    return { rows, totals, overTasks };
+  }, [filteredSubmissions, varianceByTask, profiles, assignedTasks]);
 
   /* ── Planning Time (part of Calendar Set-Up) ─────────────────────────────
    * Time logged under the "Planning" category (Sorting Tasks), as a share of
@@ -2354,6 +2413,104 @@ export default function ReportsPage() {
                   </div>
                 )}
               </div>
+            </div>
+          </div>
+
+          {/* Handling Time — estimate vs actual on the tasks submitted in this
+              period (Toni's scoring draft: more than 10% over with no variance
+              reason recorded spends −2; a reason means no spend). Data only:
+              no points, the draft runs a no-consequence period first. */}
+          <div className="mt-6">
+            <div className="mb-3 text-[10px] font-semibold uppercase tracking-wider text-bark">Handling Time</div>
+            <div className="space-y-4">
+              <div className="flex flex-wrap gap-4">
+                <BigStat value={handlingByVa.totals.within} label="Within estimate" color="green" />
+                <BigStat value={handlingByVa.totals.overReason} label="Over 10%, with a reason" color="gold" />
+                <BigStat value={handlingByVa.totals.overNoReason} label="Over 10%, no reason" color="terra" />
+                <BigStat value={handlingByVa.totals.noEstimate} label="No estimate to judge" color="walnut" />
+              </div>
+
+              <div className="rounded-xl border border-sand bg-white">
+                <div className="border-b border-parchment px-5 py-3">
+                  <h3 className="text-[13px] font-bold text-espresso">Handling Time, by VA</h3>
+                  <p className="mt-0.5 text-[11px] text-bark">
+                    Tracked time vs. the task&apos;s estimate, for tasks submitted in this period — each task
+                    counted once, all its time included. Over means more than 10% over. Output-based tasks
+                    aren&apos;t timed, so they&apos;re left out.
+                  </p>
+                </div>
+                {handlingByVa.rows.length === 0 ? (
+                  <div className="px-5 py-10 text-center">
+                    <p className="text-[13px] text-bark">No submitted tasks to judge in this period.</p>
+                  </div>
+                ) : (
+                  <div className="overflow-x-auto">
+                    <table className="w-full text-[13px]">
+                      <thead>
+                        <tr className="border-b border-parchment text-left text-[10px] font-semibold uppercase tracking-wider text-bark">
+                          <th className="px-5 py-2">VA</th>
+                          <th className="px-3 py-2 text-right">Within</th>
+                          <th className="px-3 py-2 text-right">Over, with reason</th>
+                          <th className="px-3 py-2 text-right">Over, no reason</th>
+                          <th className="px-3 py-2 text-right">No estimate</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {handlingByVa.rows.map((r) => (
+                          <tr key={r.userId} className="border-b border-parchment last:border-0">
+                            <td className="px-5 py-2.5 font-semibold text-espresso">{r.name}</td>
+                            <td className="px-3 py-2.5 text-right text-sage">{r.within}</td>
+                            <td className="px-3 py-2.5 text-right text-amber">{r.overReason}</td>
+                            <td className="px-3 py-2.5 text-right text-terracotta">{r.overNoReason}</td>
+                            <td className="px-3 py-2.5 text-right text-stone">{r.noEstimate}</td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                )}
+              </div>
+
+              {handlingByVa.overTasks.length > 0 && (
+                <div className="rounded-xl border border-sand bg-white">
+                  <div className="border-b border-parchment px-5 py-3">
+                    <h3 className="text-[13px] font-bold text-espresso">Tasks that ran over</h3>
+                    <p className="mt-0.5 text-[11px] text-bark">More than 10% over the estimate, with the VA&apos;s reason.</p>
+                  </div>
+                  <div className="overflow-x-auto">
+                    <table className="w-full text-[13px]">
+                      <thead>
+                        <tr className="border-b border-parchment text-left text-[10px] font-semibold uppercase tracking-wider text-bark">
+                          <th className="px-5 py-2">Task</th>
+                          <th className="px-3 py-2">VA</th>
+                          <th className="px-3 py-2 text-right">Estimated</th>
+                          <th className="px-3 py-2 text-right">Tracked</th>
+                          <th className="px-3 py-2 text-right">Over</th>
+                          <th className="px-3 py-2">Reason</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {handlingByVa.overTasks.map((t) => (
+                          <tr key={`${t.userId}:${t.taskId}`} className="border-b border-parchment last:border-0 align-top">
+                            <td className="px-5 py-2.5 font-semibold text-espresso">{t.taskName}</td>
+                            <td className="px-3 py-2.5 text-bark whitespace-nowrap">{t.vaName}</td>
+                            <td className="px-3 py-2.5 text-right text-bark whitespace-nowrap">{formatDurationMs(t.estimateMs)}</td>
+                            <td className="px-3 py-2.5 text-right text-bark whitespace-nowrap">{formatDurationMs(t.actualMs)}</td>
+                            <td className="px-3 py-2.5 text-right font-semibold text-amber whitespace-nowrap">{formatShare(t.share)}</td>
+                            <td className="px-3 py-2.5 text-[12px]">
+                              {t.reason ? (
+                                <span className="text-espresso whitespace-pre-wrap break-words">{t.reason}</span>
+                              ) : (
+                                <span className="text-terracotta">No reason given</span>
+                              )}
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                </div>
+              )}
             </div>
           </div>
         </>
