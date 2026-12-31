@@ -19,6 +19,7 @@ import { syncFixedPayTaskStatus } from "@/lib/fixedPayTaskSync";
 import { reversalOf } from "@/lib/submissionThread";
 import { isRevisionReason, type RevisionReason } from "@/lib/revisionReason";
 import { cleanVarianceReason, type TaskVarianceInfo } from "@/lib/timeVariance";
+import { loadTaskVariances } from "@/lib/taskVarianceServer";
 
 const SUPABASE_URL = process.env.NEXT_PUBLIC_SUPABASE_URL!;
 const SUPABASE_SERVICE_ROLE_KEY = process.env.SUPABASE_SERVICE_ROLE_KEY!;
@@ -75,34 +76,7 @@ async function canAccessTask(
  */
 async function taskVariance(admin: ReturnType<typeof adminClient>, taskId: string): Promise<TaskVarianceInfo | null> {
   try {
-    const [{ data: task, error: taskError }, { data: logs, error: logError }] = await Promise.all([
-      admin
-        .from("assigned_tasks")
-        .select("planned_minutes, original_planned_minutes, variance_reason, fixed_pay_task_id")
-        .eq("id", taskId)
-        .maybeSingle(),
-      admin
-        .from("time_logs")
-        .select("duration_ms, start_time, end_time")
-        .eq("assigned_task_id", taskId)
-        .is("deleted_at", null),
-    ]);
-    if (taskError || logError || !task) return null;
-    const now = Date.now();
-    const actualMs = (logs ?? []).reduce(
-      (sum, l) =>
-        sum + entryDurationMs(l as { start_time: string; end_time: string | null; duration_ms: number | null }, now),
-      0
-    );
-    return {
-      plannedMinutes: (task.planned_minutes as number | null) ?? null,
-      // Only set once an estimate is changed; until then the current one is the first.
-      originalPlannedMinutes:
-        (task.original_planned_minutes as number | null) ?? (task.planned_minutes as number | null) ?? null,
-      actualMs,
-      varianceReason: (task.variance_reason as string | null) ?? null,
-      timed: task.fixed_pay_task_id == null,
-    };
+    return (await loadTaskVariances(admin, [Number(taskId)])).get(Number(taskId)) ?? null;
   } catch {
     return null;
   }

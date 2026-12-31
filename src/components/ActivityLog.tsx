@@ -13,6 +13,8 @@ import ScreenshotLightbox from "./ScreenshotLightbox";
 import ScreenshotMarkerModal from "./ScreenshotMarkerModal";
 import { ScreenshotTile } from "./ScreenshotTile";
 import RevisionBadge from "@/components/RevisionBadge";
+import VarianceTag from "@/components/VarianceTag";
+import { useTaskVariances } from "@/hooks/useTaskVariances";
 import { useRevisionByLogId } from "@/hooks/useRevisionByLogId";
 import { syncTaskDetailFromMemo } from "@/lib/syncTaskDetailFromMemo";
 import { useToast } from "@/contexts/ToastProvider";
@@ -289,6 +291,10 @@ export default function ActivityLog({
   const [editedLogIds, setEditedLogIds] = useState<Set<number>>(new Set());
 
   const revisionByLogId = useRevisionByLogId(logs);
+  // Estimate vs actual per assigned task (Handling Time), for the tag beside
+  // the R badge. Whole-task numbers, same as the Submit window.
+  const varianceTaskIds = useMemo(() => logs.map((l) => l.assigned_task_id), [logs]);
+  const varianceByTask = useTaskVariances(varianceTaskIds);
 
   // Load edited log IDs on mount
   useEffect(() => {
@@ -932,6 +938,7 @@ export default function ActivityLog({
                           {log.task_name}
                         </span>
                         <RevisionBadge count={revisionByLogId.get(log.id) ?? 0} />
+                        <VarianceTag info={log.assigned_task_id ? varianceByTask.get(log.assigned_task_id) : undefined} />
                         {log.todo_label && (
                           <span className="shrink-0 inline-block py-[1px] px-1 rounded text-[8px] font-semibold bg-sage-soft text-sage" title="Logged against this to-do item">
                             {log.todo_label}
@@ -1453,6 +1460,7 @@ export default function ActivityLog({
                       <span className="inline-flex items-center gap-1">
                         {log.task_name}
                         <RevisionBadge count={revisionByLogId.get(log.id) ?? 0} />
+                        <VarianceTag info={log.assigned_task_id ? varianceByTask.get(log.assigned_task_id) : undefined} />
                       </span>
                     </td>
                     <td className="py-2 px-3 text-[12px] text-espresso border-b border-parchment">

@@ -65,3 +65,57 @@ export type TaskVarianceInfo = {
   /** Output-based (fixed-pay) work isn't timed, so there's nothing to compare. */
   timed: boolean;
 };
+
+/**
+ * Where one task lands for Handling Time (scoring draft: "Each task more than
+ * 10% over its estimate with no variance reason recorded" spends −2; a
+ * documented reason means no spend). Data only — no points here; the draft
+ * runs a no-consequence period first.
+ *   untimed        — output-based (fixed-pay) work, not judged at all
+ *   no_estimate    — no duration set, nothing to compare
+ *   within         — at most 10% over (or under)
+ *   over_reason    — over, with a reason: no spend
+ *   over_no_reason — over, no reason: the case the −2 is for
+ */
+export type HandlingBucket = "untimed" | "no_estimate" | "within" | "over_reason" | "over_no_reason";
+
+export function handlingBucket(info: TaskVarianceInfo): HandlingBucket {
+  if (!info.timed) return "untimed";
+  const v = timeVariance(info.plannedMinutes, info.actualMs);
+  if (!v) return "no_estimate";
+  if (!v.overLimit) return "within";
+  return info.varianceReason?.trim() ? "over_reason" : "over_no_reason";
+}
+
+export type HandlingCounts = { within: number; overReason: number; overNoReason: number; noEstimate: number };
+
+export const EMPTY_HANDLING_COUNTS: HandlingCounts = { within: 0, overReason: 0, overNoReason: 0, noEstimate: 0 };
+
+/**
+ * Per-person Handling Time counts. Each (person, task) pair counts once, however
+ * many times it was submitted; untimed work is left out.
+ */
+export function summarizeHandlingTime(
+  items: Array<{ userId: string; taskId: number }>,
+  infoByTask: ReadonlyMap<number, TaskVarianceInfo>
+): { byUser: Map<string, HandlingCounts>; totals: HandlingCounts } {
+  const byUser = new Map<string, HandlingCounts>();
+  const totals: HandlingCounts = { ...EMPTY_HANDLING_COUNTS };
+  const seen = new Set<string>();
+  for (const { userId, taskId } of items) {
+    const key = `${userId}:${taskId}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    const info = infoByTask.get(taskId);
+    if (!info) continue;
+    const bucket = handlingBucket(info);
+    if (bucket === "untimed") continue;
+    const counts = byUser.get(userId) ?? { ...EMPTY_HANDLING_COUNTS };
+    const field: keyof HandlingCounts =
+      bucket === "within" ? "within" : bucket === "over_reason" ? "overReason" : bucket === "over_no_reason" ? "overNoReason" : "noEstimate";
+    counts[field] += 1;
+    totals[field] += 1;
+    byUser.set(userId, counts);
+  }
+  return { byUser, totals };
+}
