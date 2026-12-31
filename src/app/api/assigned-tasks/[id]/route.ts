@@ -1164,9 +1164,12 @@ export async function PATCH(request: Request, { params }: RouteContext) {
         .eq("id", id);
     }
 
-    // Task owners targeting another VA's row need the admin client to bypass RLS
-    const assigneeClient = (isAdminOrManager || (isTaskOwner && bodyVaId)) ? adminSupabase : supabase;
-    const { data: updatedAssignee, error: assigneeError } = await assigneeClient
+    // Always the service-role client. VAs have no write rule on
+    // assigned_task_assignees any more: a direct update could move their row
+    // to another task or set their own status to "approved". The checks above
+    // already pin targetVaId (a VA only ever reaches their own row) and limit
+    // which statuses a VA may set, so this route is the only way in.
+    const { data: updatedAssignee, error: assigneeError } = await adminSupabase
       .from("assigned_task_assignees")
       .update(updatePayload)
       .eq("assigned_task_id", id)
