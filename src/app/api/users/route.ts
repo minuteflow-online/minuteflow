@@ -4,6 +4,7 @@ import { sendResendEmail } from "@/lib/sendEmail";
 import { createClient as createServerClient } from "@/lib/supabase/server";
 import { hasAdminPanelAccess, hasFinancialAccess, canGrantRoles, isFounder } from "@/lib/financialAccess";
 import { parsePayRate, savePayRate } from "@/lib/profilePayRate";
+import { allowSignup } from "@/lib/signupAllowance";
 
 export const dynamic = "force-dynamic";
 
@@ -97,6 +98,12 @@ export async function POST(request: Request) {
   const adminClient = createClient(SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY, {
     auth: { autoRefreshToken: false, persistSession: false },
   });
+
+  // No invitation behind an admin-created account, so let it past the
+  // database's invitation-only check first (see @/lib/signupAllowance).
+  if (!(await allowSignup(adminClient, email, "admin_add_user"))) {
+    return Response.json({ error: "Couldn't create that account. Try again." }, { status: 500 });
+  }
 
   // Create user via admin API
   const { data: newUser, error: createError } =

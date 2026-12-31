@@ -1,4 +1,5 @@
 import { randomBytes } from "crypto";
+import { allowSignup } from "@/lib/signupAllowance";
 import { requireClientOrgVaIds, serviceClient, isResponse } from "@/lib/clientAdminAccess";
 import {
   findAuthUserByEmail,
@@ -67,6 +68,12 @@ export async function POST(request: Request) {
 
   const { data: taken } = await admin.from("profiles").select("id").ilike("username", input.username.replace(/[\\%_]/g, "\\$&")).limit(1);
   if (taken && taken.length > 0) return Response.json({ error: "That username is taken — try another." }, { status: 409 });
+
+  // No invitation behind a client-added VA, so let it past the database's
+  // invitation-only check first (see @/lib/signupAllowance).
+  if (!(await allowSignup(admin, input.email, "client_add_va"))) {
+    return Response.json({ error: "Couldn't create that account." }, { status: 500 });
+  }
 
   // "signup" link: creates the account unconfirmed and hands back the token
   // without Supabase emailing anything — we send our own email below.
