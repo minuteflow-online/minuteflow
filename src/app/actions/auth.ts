@@ -4,6 +4,7 @@ import { redirect } from "next/navigation";
 import { sendResendEmailAlways } from "@/lib/sendEmail";
 import { createClient } from "@/lib/supabase/server";
 import { createClient as createAdminClient } from "@supabase/supabase-js";
+import { allowSignup } from "@/lib/signupAllowance";
 
 const SERVICE_UNAVAILABLE = "Service temporarily unavailable. Please try again in a moment.";
 
@@ -131,6 +132,17 @@ export async function signUpClient(
 
   const supabase = await createClient();
 
+  // Service role: lets this sign-up past the invitation-only check in the
+  // database (handle_new_user), then fixes up the new profile below.
+  const adminClient = createAdminClient(
+    process.env.NEXT_PUBLIC_SUPABASE_URL!,
+    process.env.SUPABASE_SERVICE_ROLE_KEY!,
+    { auth: { autoRefreshToken: false, persistSession: false } }
+  );
+  if (!(await allowSignup(adminClient, email, "client_signup"))) {
+    return { error: SERVICE_UNAVAILABLE };
+  }
+
   let userId: string | undefined;
   // Whether Supabase signed them straight in (no email confirmation needed).
   let signedIn = false;
@@ -168,14 +180,9 @@ export async function signUpClient(
     return { error: SERVICE_UNAVAILABLE };
   }
 
-  // handle_new_user() always inserts the profile as role 'va' — fix it up to
-  // 'client' and attach the new org, using the service role since this user
-  // has no standing permission to grant themselves either.
-  const adminClient = createAdminClient(
-    process.env.NEXT_PUBLIC_SUPABASE_URL!,
-    process.env.SUPABASE_SERVICE_ROLE_KEY!,
-    { auth: { autoRefreshToken: false, persistSession: false } }
-  );
+  // handle_new_user() inserts the profile as role 'client' (from the
+  // client_signup allowance above) with no org — attach the new org, using
+  // the service role since this user can't grant themselves that.
 
   const { data: org, error: orgError } = await adminClient
     .from("organizations")
